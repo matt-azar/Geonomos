@@ -17,6 +17,7 @@ pub const surface = @import("surface.zig");
 pub const geometry = @import("geometry.zig");
 pub const scene = @import("scene.zig");
 pub const animation = @import("animation.zig");
+pub const audio = @import("audio.zig");
 pub const layout = @import("layout.zig");
 pub const motion = @import("motion.zig");
 pub const spatial = @import("spatial.zig");
@@ -47,6 +48,8 @@ test {
     _ = geometry;
     _ = scene;
     _ = animation;
+    _ = audio;
+    _ = audio.wav;
     _ = layout;
     _ = motion;
     _ = spatial;

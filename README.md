@@ -14,7 +14,7 @@ Run the reserve in a native window. The [desktop runtime](docs/desktop.md) needs
 zig build play
 ```
 
-Press **F1** for the guide. Drag to lay trails, add a lookout and select a visitor to follow their journey. `zig build desktop` installs the standalone executable in `zig-out/bin`.
+Press **F1** for the guide and **M** to enable [sound](docs/audio.md). Drag to lay trails, add a lookout and select a visitor to follow their journey. `zig build desktop` installs the standalone executable in `zig-out/bin`.
 
 For an offline browser copy, use Zig 0.17.1 and Python 3.
 

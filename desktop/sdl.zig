@@ -40,7 +40,6 @@ fn open() !Library {
 
 pub const Handle = *anyopaque;
 pub const Name = [*:0]const u8;
-pub const Asset = *const anyopaque;
 const Version = extern struct { major: u8, minor: u8, patch: u8 };
 pub const Key = extern struct { scancode: i32, sym: i32, modifiers: u16, unused: u32 };
 const Header = extern struct { kind: u32, stamp: u32 = 0, id: u32 = 0 };
@@ -99,9 +98,8 @@ pub const Api = struct {
     OpenAudioDevice: *const fn (?Name, c_int, *const AudioSpec, ?*AudioSpec, c_int) callconv(.c) u32,
     CloseAudioDevice: *const fn (u32) callconv(.c) void,
     PauseAudioDevice: *const fn (u32, c_int) callconv(.c) void,
-    GetQueuedAudioSize: *const fn (u32) callconv(.c) u32,
-    QueueAudio: *const fn (u32, Asset, u32) callconv(.c) c_int,
-    ClearQueuedAudio: *const fn (u32) callconv(.c) void,
+    LockAudioDevice: *const fn (u32) callconv(.c) void,
+    UnlockAudioDevice: *const fn (u32) callconv(.c) void,
 
     pub fn failure(self: Api, err: anyerror) anyerror {
         std.log.err("SDL2 {s} ({s})", .{ @errorName(err), self.GetError() });

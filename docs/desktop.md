@@ -21,6 +21,7 @@ Use Zig 0.17.1. The tested runtime here is Linux x86-64 with SDL 2.32 and Mesa. 
 | 1 to 8 | Choose Inspect, Trail, Bridge, Lookout, Tree, Raise, Lower or Clear |
 | Ctrl/Cmd + Z | Undo construction if the edit is still safe |
 | Space, period | Pause or resume, step one tick while paused |
+| M | Toggle sound, initially muted |
 | V, B, F | Select the next guest, next deer or toggle follow |
 | Escape | Cancel the current gesture, selection, tool or replay, then open the menu |
 | F1, F11, F12 | Guide, full screen, capture PNG |
@@ -53,7 +54,7 @@ exe.root_module.addImport("geonomos_desktop", dep.module("geonomos_desktop"));
 4. Set `sun` to a camera spanning the shadow casters. The renderer builds an orthographic shadow map before view culling. It caches stationary color **and depth** across frames. A preview pass can omit detail and reduce scene resolution during camera motion. Set a culling margin for shader deformation, or disable culling with `null`.
 5. Use `ui.Painter` with a premultiplied RGBA atlas for controls and labels. `ui.HitMap` maps the same rectangles to actions in paint order. A null action blocks clicks on panel backgrounds. The current grid font covers printable ASCII. Apps supply their own artwork, colors and layout.
 
-The [example](../examples/valley/desktop.zig) owns its simulation, [input policy](../examples/valley/client.zig), [UI](../examples/valley/hud.zig) and [materials](../examples/valley/shaders). The reusable [runtime](../desktop/root.zig) has no game-specific types or assets.
+The [example](../examples/valley/desktop.zig) owns its simulation, [input policy](../examples/valley/client.zig), [UI](../examples/valley/hud.zig), [sound effects](../examples/valley/sound.zig) and [materials](../examples/valley/shaders). The reusable [runtime](../desktop/root.zig) has no game-specific types or assets. See [audio](audio.md) for WAV loading, mixing and playback.
 
 ## Reproduce the checks
 

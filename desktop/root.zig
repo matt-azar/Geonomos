@@ -11,6 +11,7 @@ pub const Button = window.Button;
 pub const Point = window.Point;
 pub const Renderer = @import("renderer.zig").Renderer;
 pub const Orbit = @import("orbit.zig").Orbit;
+pub const AudioDevice = @import("device.zig").AudioDevice;
 pub const capture = @import("capture.zig").capture;
 pub const ui = @import("ui.zig");
 
@@ -62,5 +63,6 @@ test {
     _ = window;
     _ = Renderer;
     _ = Orbit;
+    _ = AudioDevice;
     _ = ui;
 }

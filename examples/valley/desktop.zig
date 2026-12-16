@@ -6,6 +6,7 @@ const desk = @import("geonomos_desktop");
 const inspection = @import("inspection.zig");
 const client = @import("client.zig");
 const atlas = @import("atlas.zig");
+const Sound = @import("sound.zig").Sound;
 const Display = @import("display.zig").Display;
 const Kind = @import("models.zig").Kind;
 const Allocator = std.mem.Allocator;
@@ -61,6 +62,8 @@ pub const App = struct {
     renderer: desk.Renderer,
     painter: desk.ui.Painter,
     display: Display,
+    sound: ?Sound = null,
+    focused: bool = true,
     software: bool,
     previous: ?geo.geometry.Camera = null,
     screenshot: bool = false,
@@ -85,6 +88,7 @@ pub const App = struct {
     }
 
     pub fn deinit(self: *App) void {
+        if (self.sound) |*s| s.deinit();
         self.state.deinit();
         self.display.deinit();
         self.painter.deinit();
@@ -94,6 +98,10 @@ pub const App = struct {
 
     pub fn event(self: *App, win: *desk.Window, ev: desk.Event) !bool {
         const state = &self.state;
+        if (ev == .focused) {
+            self.focused = ev.focused;
+            if (self.sound) |*s| s.device.pause(!self.focused or !state.sound);
+        }
         if (ev == .button or ev == .resized) {
             const size = win.size();
             if (size.valid()) state.size = size;
@@ -106,7 +114,15 @@ pub const App = struct {
             .exit => return false,
             .fullscreen => win.toggleFullscreen() catch state.notice("Full screen is unavailable", true),
             .capture => self.screenshot = true,
-            .sound => state.notice("Audio is unavailable", true),
+            .sound => {
+                if (self.sound == null) self.sound = Sound.init(state.a, win) catch {
+                    state.notice("Audio is unavailable on this device", true);
+                    return true;
+                };
+                state.sound = !state.sound;
+                self.sound.?.device.pause(!self.focused or !state.sound);
+                if (state.sound) state.cue = .success;
+            },
         }
         return true;
     }
@@ -115,6 +131,8 @@ pub const App = struct {
         // Suspend while unfocused, and discard long OS stalls in this
         // interactive example. A steady clock still advances exactly at 15 Hz.
         try self.state.update(@min(elapsed_ns, std.time.ns_per_s));
+        if (self.state.sound and self.focused) self.sound.?.emit(&self.state);
+        self.state.cue = null;
     }
 
     pub fn draw(self: *App, size: desk.Size, pixels: desk.Size) !void {
@@ -215,4 +233,5 @@ pub fn main(init: std.process.Init) !void {
 
 test {
     _ = client;
+    _ = Sound;
 }

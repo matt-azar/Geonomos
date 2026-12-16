@@ -86,11 +86,23 @@ test "full native window draws, handles input, saves, restores and replays the C
     try t.expectEqual(first, try d.frame());
     try t.expect(!app.renderer.stats.shadows_baked and !app.renderer.stats.landscape_drawn);
 
+    try d.click(.sound);
+    try t.expect(c.sound);
+    try app.update(0);
+    try t.expect(app.sound.?.device.active(app.sound.?.stream));
     try d.click(.guide);
     try t.expectEqual(.guide, c.modal);
     try app.update(std.time.ns_per_s);
     try t.expectEqual(0, c.game().world.clock.tick);
     try t.expect(try d.frame() != first);
+    const started = win.ticks();
+    while (app.sound.?.device.renderedFrames() == 0) {
+        if (win.elapsedNs(started, win.ticks()) > 2 * std.time.ns_per_s) return error.AudioTimeout;
+        win.delay(2);
+    }
+    try d.key(.m);
+    try t.expect(!c.sound);
+    const paused_at = app.sound.?.device.renderedFrames();
     try d.key(.escape);
     try d.click(.trail);
     try t.expectEqual(.trail, c.tool);
@@ -102,6 +114,9 @@ test "full native window draws, handles input, saves, restores and replays the C
     try t.expectEqual(370, c.game().world.state.funds);
     try t.expect(try d.frame() != first);
     try t.expect(app.renderer.stats.shadows_baked);
+    try t.expectEqual(paused_at, app.sound.?.device.renderedFrames());
+    try d.click(.sound);
+    try t.expect(c.sound);
     try d.click(.undo);
     try t.expectEqual(465, c.game().world.state.funds);
     try d.drag(.left, lookout, lookout);

@@ -434,6 +434,7 @@ pub const Client = struct {
         if (!k.pressed or (k.repeat and code != .equals and code != .minus)) return .none;
         if (code == .f11) return .fullscreen;
         if (code == .f12) return .capture;
+        if (code == .m and !k.shortcut) return self.action(.sound);
         if (self.modal != .none) {
             if (code == .escape) return self.action(.cancel);
             if (code == .enter and self.modal != .menu and self.modal != .guide) return self.action(.accept);
@@ -458,7 +459,6 @@ pub const Client = struct {
             .b => self.cycle(true),
             .equals => return self.action(.zoom_in),
             .minus => return self.action(.zoom_out),
-            .m => return self.action(.sound),
             .f1, .h => return self.action(.guide),
             .f5 => return self.action(.save),
             .f6 => return self.action(.record),
