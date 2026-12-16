@@ -54,3 +54,5 @@ The example copies the small book, reserves against the copy, schedules a comple
 A book has no allocator or pointers. Its size grows with item count, site count and job slots. It works best for a bounded set of stores. Large games can split stores into independent books but each transaction is atomic only within one book. Treat its internal arrays as read-only.
 
 After [loading a world](simulation.md#saves), call `book.validate()` before reading balances or accepting work. It recomputes the claims from pending orders. The host must still validate its recipes, funds, staffing and correspondence between tickets and scheduled events. In the example test, one batch and a wagon are in progress at tick 20. A restored world finishes tick 240 with the same bytes as the uninterrupted run.
+
+The example limits saves to 4 KiB, no entity slots and at most three simultaneous completion events. Its sales counters can cover at most 2³² − 1 ticks. Restore rejects impossible demand, altered capacities and inconsistent deliveries even when the file has a valid checksum.
