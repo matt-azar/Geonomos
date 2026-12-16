@@ -119,6 +119,6 @@ fn wantsToGraze(seed: u64, animal_id: u64, tick: u64) bool {
 | `zig build bench-spatial -Doptimize=ReleaseFast` | Compare proximity queries for 8,192 agents |
 | `zig build bench -Doptimize=ReleaseFast` | Time 4,194,304 streams with one draw each and verify the checksum |
 
-See the [architecture and contribution guide](docs/architecture.md), [scene and animation guide](docs/scene.md) and [separation roadmap](docs/separation.md). The [optional Godot host check](docs/separation.md#optional-godot-host) uses an isolated GDExtension. The reserve is independent of Dinosaur Park. Integration with that game remains a separate step.
+See the [architecture and contribution guide](docs/architecture.md), [scene and animation guide](docs/scene.md) and [standalone engine roadmap](docs/separation.md). The reserve is independent of Dinosaur Park. Integration with that game remains a separate step.
 
 [MIT License](LICENSE)

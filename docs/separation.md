@@ -1,6 +1,6 @@
 # Separating Geonomos from Dinosaur Park
 
-Geonomos owns reusable simulation primitives. Dinosaur Park owns the park's rules, content, interfaces and saves. Both projects can keep working independently while each module is evaluated.
+The goal is to run Dinosaur Park directly on Geonomos. Geonomos owns the reusable simulation, game loop, presentation and platform services. Dinosaur Park owns the park's rules, content, UI design and save schema. Build and exercise the engine independently with original examples before moving the game.
 
 ## First compatibility check
 
@@ -14,14 +14,14 @@ zig test --dep geonomos --dep reference \
   -Mreference=/path/to/rng.zig
 ```
 
-Dinosaur Park still uses its own generator. Coordinate the first switch with the game's maintainers and repeat this check against their current revision before changing either build.
+Dinosaur Park still uses its own generator. Repeat this check against its current revision when the game migration starts.
 
 ## Proposed order
 
-1. **Streams.** Pin a tested Geonomos revision. Check both the standalone build and the Godot native build, which currently have separate entry points. Preserve the existing import surface during the switch. Compare seeded game checksums, then retire the old implementation in the same game change.
-2. **Storage and jobs.** Identify the allocator and threading interfaces needed by the native host. Keep Godot bindings in the game. Compare single-thread and multithread output before moving scheduling.
+1. **Standalone runtime.** Exercise window lifecycle, input, a fixed simulation step, rendering, UI and sound in Geonomos. A packaged client should be able to start with no editor or browser. Keep a headless executable for regression checks.
+2. **Streams, storage and jobs.** Pin a tested Geonomos revision in the game's native build. Preserve the existing import surface during the switch. Compare seeded game checksums and single-thread and multithread output before retiring the old implementations.
 3. **Spatial queries and routes.** Separate grid lookup from animal flags and movement policy. Test neighbor sets, path tie ordering, blocked paths and map edits. The game continues to define roads, fences and species behavior.
-4. **Terrain and presentation.** Move independently testable mesh generation first. Keep rendering optional and demonstrate it with distributable example data. Verify the headless build still works without graphics dependencies.
+4. **Terrain and presentation.** Render an editable portion of the park directly from its simulation state. Exercise camera controls, placement, feedback, audio and save/load with game data. Move one playable interaction at a time until the game can drop the temporary Godot front end. Verify the headless build still works without graphics dependencies.
 
 For each step, capture correctness and timing baselines before switching the consumer. Keep the prior working game revision available for rollback. A passing library test alone cannot establish gameplay or performance parity.
 
@@ -53,12 +53,10 @@ The [paired benchmark](performance.md) times all five systems separately. The in
 
 ## Exercise a downstream build
 
-Run these checks from a Geonomos checkout. The first needs only Zig, Git and Python 3. The second also uses an installed 64-bit Godot 4.7 editor and a C toolchain through Zig. CI verifies the SHA-256 digest of the official Linux x86-64 Godot 4.7.2 archive before running both hosts on the packaged source.
+Run the same standalone consumer check as CI from a Geonomos checkout with Zig, Git and Python 3.
 
 ```sh
-python3 tools/check-consumer.py
-python3 tools/check-consumer.py --godot
-python3 tools/check-consumer.py --godot /path/to/godot --optimize safe
+python3 tools/check-consumer.py --package
 ```
 
 The [runner](../tools/check-consumer.py) creates a temporary directory inside `.zig-cache`. It packages the current contents of tracked files and runs `zig fetch --save` in a second Zig project. Its [build](../tools/consumer/build.zig) uses only the exported package module. This catches missing manifest paths and dependencies that would be invisible to tests run from inside the engine.
@@ -75,10 +73,12 @@ The same consumer builds a clockwise [indexed terrain patch](scene.md#build-inde
 
 ### Optional Godot host
 
+This local comparison covers a temporary front end. It is separate from the standalone engine, its dependencies and CI. With an installed 64-bit Godot 4.7 editor, run `python3 tools/check-consumer.py --godot`.
+
 The runner asks the installed editor for its GDExtension header, storage sizes and method hashes. It builds the [test adapter](../tools/consumer/adapter.c) and runs a headless editor import and [GDScript checks](../tools/consumer/verify.gd) in an isolated project. No generated bindings or Godot headers are required by Geonomos. The test borrows inputs from `PackedByteArray` and `PackedFloat32Array`, fills a Godot-owned `PackedInt32Array` and releases all temporaries before returning. Typed and dynamic calls both match the CLI. It checks unchanged inputs, independent results and rejection of short and non-finite input.
 
 **Host scope.** This fixture targets little-endian 64-bit editors. Local verification used Linux x86-64 and Godot 4.7.2. When the editor discovered and loaded an exposed class midway through a first file scan it could abort at shutdown. A minimal class-only C extension reproduced the abort without any simulation or Zig code. The runner starts from an empty project cache and makes two passes. First `--headless --import --recovery-mode` lets Godot discover files without running extensions. The test checks that the editor itself recorded the extension. Then a normal `--headless --import` loads the extension at startup, followed by the GDScript checks. Single-pass cold loading remains a known limitation of this fixture. The runner only operates in its disposable project.
 
 For both original and edited terrain, GDScript calls `GeonomosProbe.terrain(heights)` through the typed and dynamic interfaces. It validates positions, upward unit normals, UVs, every triangle's winding and both buffers against the CLI. It then creates an `ArrayMesh` with 1,617 vertices and 3,072 triangles. This checks a headless mesh upload. It does not measure drawing performance.
 
-The adapter demonstrates the boundary only. Production bindings, project-specific flags, memory lifetimes across frames and application checksums still need validation in the consuming game. Keep gameplay and host lifecycle decisions in that application. Before migrating a system, compare the pinned package against the target revision and keep a rollback point.
+The adapter is a test fixture. There is no production Godot binding on the migration path. Validate application checksums and gameplay in the native game.
