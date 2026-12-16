@@ -20,6 +20,35 @@ A mesh is a list of counterclockwise triangles. Each vertex carries a position, 
 
 Use `mesh.terrainCell` to copy the exact two triangles used by picking and sampling. The other primitives are triangles, quads, centered unit boxes and revolved profiles. A profile runs from bottom to top, with zero-radius rings where it closes. Mesh builders skip zero-area faces and return an error if a face normal cannot be computed from finite data.
 
+## Build indexed terrain
+
+Use `geo.surface.Patch` for smooth terrain with one vertex per corner. Use `scene.Mesh.terrainCell` when each face needs its own normal or color. Both follow the same NW–SE diagonal and the same Y-up coordinate convention as the picker. The renderer can use either approach.
+
+```zig
+var tiles = try geo.surface.Tiles.init(field, 32);
+while (tiles.next()) |cells| {
+    var patch = try geo.surface.Patch.init(allocator, field, cells, .counterclockwise);
+    defer patch.deinit();
+    try uploadMesh(patch.vertices, patch.indices, patch.box);
+}
+```
+
+Each patch covers a half-open rectangle of cells, including the final corner row and column. Edge patches may be smaller. Vertices are row-major, with eight f32 values each. The first three are position, then three for an area-weighted unit normal, then UV coordinates in [0, 1] across the whole field. Each local u32 index refers to a patch vertex. Select `.clockwise` for Godot. Normals always point up, independent of winding. Vertices on shared edges use the same neighboring faces, even when those faces lie in another patch.
+
+To update existing geometry in place, keep the patch alive after upload. When committing or undoing a [terrain brush](world.md#preview-commit-and-undo), pass its dirty **cell** rectangle to every patch. A patch sharing only the edge of that rectangle can still need new normals. A return value of null means no upload is needed.
+
+```zig
+if (try patch.update(field, dirty)) |change| {
+    for (0..change.rows) |row| {
+        const first = change.offset(row);
+        try uploadVertices(first, patch.vertices[first..][0..change.width]);
+    }
+    updateBounds(patch.box);
+}
+```
+
+The vertex and index addresses remain stable during updates. Indices never change. The engine validates proposed vertices in reusable staging storage before publishing them and recomputes the patch bounds. A failure leaves that patch unchanged. Coordinate publication across multiple patches on the host. If field dimensions or spacing change, create new patches. See the [Godot check](separation.md#optional-godot-host) for an independent consumer.
+
 ## Place parts relative to one another
 
 `geometry.Transform` stores three basis columns and a translation, each a `Vec3`. Points include translation. Vectors ignore it. For a pivot on a moving parent, compose the child frame with `parent.compose(child)`. Local operations apply from right to left, so `Transform.at(p).yaw(angle).scaled(size)` scales first, rotates around Y, then translates. All angles are radians. Use positive, nonzero dimensions to preserve winding.

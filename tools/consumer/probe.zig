@@ -82,6 +82,32 @@ export fn probe_capacity() usize {
     return cells + 4;
 }
 
+// Host fixture wire layout on little-endian targets. Two u32 counts, eight
+// f32 values per vertex and three clockwise u32 indices per triangle.
+const entire = geo.terrain.Dirty{ .x0 = 0, .z0 = 0, .x1 = width, .z1 = depth };
+const surface_size = 8 + corners * @sizeOf(geo.surface.Vertex) + cells * 6 * @sizeOf(u32);
+
+export fn probe_surface_size() usize {
+    return surface_size;
+}
+
+fn encodeSurface(patch: *const geo.surface.Patch, dest: []u8) void {
+    std.mem.writeInt(u32, dest[0..4], @intCast(patch.vertices.len), .little);
+    std.mem.writeInt(u32, dest[4..8], @intCast(patch.indices.len), .little);
+    const vertices = std.mem.sliceAsBytes(patch.vertices);
+    @memcpy(dest[8..][0..vertices.len], vertices);
+    @memcpy(dest[8 + vertices.len ..], std.mem.sliceAsBytes(patch.indices));
+}
+
+export fn probe_surface(heights: [*]const f32, len: usize, out: [*]u8, cap: usize) usize {
+    if (len != corners or cap < surface_size) return 0;
+    const field = geo.terrain.HeightField.init(heights[0..len], width, depth, 1) catch return 0;
+    var patch = geo.surface.Patch.init(std.heap.page_allocator, field, entire, .clockwise) catch return 0;
+    defer patch.deinit();
+    encodeSurface(&patch, out[0..surface_size]);
+    return surface_size;
+}
+
 pub fn main(init: std.process.Init) !void {
     const cwd = std.Io.Dir.cwd();
     var tiles: [cells]u8 = undefined;
@@ -98,11 +124,24 @@ pub fn main(init: std.process.Init) !void {
     }
     try geo.snapshot.replace(cwd, init.io, "terrain.bin", std.mem.asBytes(&heights));
     try geo.snapshot.replace(cwd, init.io, "tiles.bin", &tiles);
+    const field = try geo.terrain.HeightField.init(&heights, width, depth, 1);
+    var patch = try geo.surface.Patch.init(init.gpa, field, entire, .clockwise);
+    defer patch.deinit();
+    var surface: [surface_size]u8 = undefined;
+    var exported: [surface_size]u8 = undefined;
     var expected: [cells + 4]i32 = undefined;
     var actual: [cells + 4]i32 = undefined;
     for ([_][]const u8{ "open.bin", "detour.bin", "closed.bin" }, 0..) |file, scenario| {
         if (scenario == 1) tiles[first_span] = 0;
-        if (scenario == 2) heights[23 * (width + 1) + 24] = -16;
+        if (scenario == 2) {
+            heights[23 * (width + 1) + 24] = -16;
+            const edit = (try patch.update(field, .{ .x0 = 23, .z0 = 22, .x1 = 25, .z1 = 24 })).?;
+            if (edit.width != 3 or edit.rows != 3) return error.WrongRegion;
+        }
+        encodeSurface(&patch, &surface);
+        if (probe_surface(&heights, heights.len, &exported, exported.len) != surface.len or
+            !std.mem.eql(u8, &exported, &surface)) return error.SurfaceMismatch;
+        if (scenario != 1) try geo.snapshot.replace(cwd, init.io, if (scenario == 0) "mesh.bin" else "flooded.bin", &surface);
         const n = try solve(init.gpa, init.io, 4, &tiles, &heights, &expected);
         const count = probe_solve(&tiles, tiles.len, &heights, heights.len, &actual, actual.len);
         if (n != count or !std.mem.eql(i32, actual[0..count], expected[0..n])) return error.HostMismatch;
@@ -113,4 +152,5 @@ pub fn main(init: std.process.Init) !void {
         try geo.snapshot.replace(cwd, init.io, file, std.mem.sliceAsBytes(expected[0..n]));
         std.debug.print("Consumer {s} | {d} cells | {d} expansions\n", .{ file, expected[0], expected[1] });
     }
+    std.debug.print("Consumer terrain | {d} vertices | {d} triangles | local edit matches rebuild\n", .{ patch.vertices.len, patch.indices.len / 3 });
 }

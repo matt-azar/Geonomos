@@ -48,6 +48,7 @@ def bindings(editor, work, env):
             raise ValueError(f"Unexpected {key} layout")
         lines.append(f"typedef struct {{ uint64_t words[{size // 8}]; }} Host{label};")
     for label, key, name in [("BYTE_SIZE", "PackedByteArray", "size"),
+                             ("BYTE_RESIZE", "PackedByteArray", "resize"),
                              ("FLOAT_SIZE", "PackedFloat32Array", "size"),
                              ("INT_RESIZE", "PackedInt32Array", "resize")]:
         lines.append(f"#define {label}_HASH {methods[key, name]}LL")
@@ -56,16 +57,19 @@ def bindings(editor, work, env):
 
 def verify(editor, project, env):
     args = [editor, "--headless", "--path", project]
-    # Model a host with the extension already listed at startup. Godot 4.7.2
-    # on Linux can abort at exit when it first discovers an exposed class
-    # mid-scan. This tests loading and execution, not cold discovery.
-    metadata = project / ".godot"
-    metadata.mkdir()
-    (metadata / "extension_list.cfg").write_text("res://probe.gdextension\n", encoding="utf-8")
-    result = subprocess.run(args + ["--import"], cwd=project, env=env, capture_output=True, text=True, timeout=120)
-    if result.returncode or "ERROR:" in result.stderr:
-        print(result.stdout, result.stderr, file=sys.stderr)
-        raise SystemExit(f"Godot import failed ({result.returncode})")
+    # Godot 4.7.2 on Linux can abort at exit if a newly discovered class
+    # loads midway through its first scan. Let the editor discover the files
+    # without executing addons, then load the extension in a normal import.
+    for stage, flags in [("discovery", ["--recovery-mode"]), ("import", [])]:
+        result = subprocess.run(args + ["--import", *flags], cwd=project, env=env,
+                                capture_output=True, text=True, timeout=120)
+        if result.returncode or "ERROR:" in result.stderr:
+            print(result.stdout, result.stderr, file=sys.stderr)
+            raise SystemExit(f"Godot {stage} failed ({result.returncode})")
+        listing = project / ".godot" / "extension_list.cfg"
+        if not listing.exists() or "res://probe.gdextension" not in listing.read_text(encoding="utf-8").splitlines():
+            raise SystemExit(f"Godot {stage} did not list the extension")
+        print(f"Godot {stage} passed", flush=True)
     check = subprocess.run(args + ["--script", "res://verify.gd", "--quit-after", "120"],
                            cwd=project, env=env, capture_output=True, text=True, timeout=60)
     print(check.stdout, end="")

@@ -3,6 +3,7 @@ pub const rng = @import("rng.zig");
 pub const storage = @import("storage.zig");
 pub const jobs = @import("jobs.zig");
 pub const terrain = @import("terrain.zig");
+pub const surface = @import("surface.zig");
 pub const geometry = @import("geometry.zig");
 pub const scene = @import("scene.zig");
 pub const animation = @import("animation.zig");
@@ -30,6 +31,7 @@ test {
     _ = storage;
     _ = jobs;
     _ = terrain;
+    _ = surface;
     _ = geometry;
     _ = scene;
     _ = animation;

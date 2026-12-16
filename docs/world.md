@@ -28,6 +28,8 @@ Apply `.reverse` to undo. Each apply checks every affected cell before its first
 
 A `terrain.Brush` prepares a `terrain.Edit` for a circular raise, lower or level operation. `preview` takes a read-only view and returns the half-open cell rectangle affected by the corner changes. Validate the proposed terrain against buildings and routes, then apply the edit to the corresponding writable corner slice. Rebuild render geometry and movement costs for the affected cells, including any extra margin needed by a normal or cost filter.
 
+The [indexed terrain guide](scene.md#build-indexed-terrain) shows how to upload changed vertices and seam normals to a renderer. Terrain patches and their bounds are derived data. Rebuild them from the saved corner heights.
+
 ## Moving through the grid
 
 A `motion.Walker` records one segment at a time. At rest call `depart(next_cell, duration_in_ticks)` after checking navigation. Call `advance` on each fixed tick. It signals arrival once. Before moving again, reconsider routes if the map changed. A longer duration can represent a diagonal, a slow surface or a slower animal.

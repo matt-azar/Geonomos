@@ -7,6 +7,8 @@
 
 extern size_t probe_capacity(void);
 extern size_t probe_solve(const uint8_t *, size_t, const float *, size_t, int32_t *, size_t);
+extern size_t probe_surface_size(void);
+extern size_t probe_surface(const float *, size_t, uint8_t *, size_t);
 
 #define BYTES GDEXTENSION_VARIANT_TYPE_PACKED_BYTE_ARRAY
 #define FLOATS GDEXTENSION_VARIANT_TYPE_PACKED_FLOAT32_ARRAY
@@ -21,20 +23,21 @@ static GDExtensionInterfaceStringNameNewWithUtf8Chars make_name;
 static GDExtensionInterfaceVariantGetPtrBuiltinMethod builtin;
 static GDExtensionInterfaceVariantGetType type_of;
 static GDExtensionInterfacePackedByteArrayOperatorIndexConst byte_at;
+static GDExtensionInterfacePackedByteArrayOperatorIndex byte_mut;
 static GDExtensionInterfacePackedFloat32ArrayOperatorIndexConst float_at;
 static GDExtensionInterfacePackedInt32ArrayOperatorIndex int_at;
-static GDExtensionPtrConstructor make_ints, make_string;
+static GDExtensionPtrConstructor make_ints, make_string, make_bytes;
 static GDExtensionPtrDestructor drop_bytes, drop_floats, drop_ints, drop_name, drop_string;
 static GDExtensionTypeFromVariantConstructorFunc read_bytes, read_floats;
-static GDExtensionVariantFromTypeConstructorFunc return_ints;
-static GDExtensionPtrBuiltInMethod byte_size, float_size, int_resize;
+static GDExtensionVariantFromTypeConstructorFunc return_ints, return_bytes;
+static GDExtensionPtrBuiltInMethod byte_size, float_size, int_resize, byte_resize;
 static HostName class_name;
 static int registered;
 
-static int resize_result(void *array, int64_t count) {
+static int resize_result(GDExtensionPtrBuiltInMethod resize, void *array, int64_t count) {
     const void *args[] = { &count };
     int64_t result = -1;
-    int_resize(array, args, &result, 1);
+    resize(array, args, &result, 1);
     return result == 0;
 }
 
@@ -48,8 +51,8 @@ static void route(void *user, void *object, const void *const *args, void *out) 
     byte_size((void *)args[0], NULL, &n, 0);
     float_size((void *)args[1], NULL, &h, 0);
     const size_t cap = probe_capacity();
-    if (n <= 0 || h <= 0 || !resize_result(out, (int64_t)cap)) {
-        resize_result(out, 0);
+    if (n <= 0 || h <= 0 || !resize_result(int_resize, out, (int64_t)cap)) {
+        resize_result(int_resize, out, 0);
         return;
     }
     const uint8_t *tiles = byte_at(args[0], 0);
@@ -58,7 +61,7 @@ static void route(void *user, void *object, const void *const *args, void *out) 
     size_t length = 0;
     if (tiles && heights && output)
         length = probe_solve(tiles, (size_t)n, heights, (size_t)h, output, cap);
-    resize_result(out, (int64_t)length);
+    resize_result(int_resize, out, (int64_t)length);
 }
 
 static void call_route(void *user, void *object, const void *const *args,
@@ -91,6 +94,47 @@ static void call_route(void *user, void *object, const void *const *args,
     drop_bytes(&tiles);
 }
 
+static void terrain(void *user, void *object, const void *const *args, void *out) {
+    (void)user;
+    (void)object;
+    int64_t h = 0;
+    float_size((void *)args[0], NULL, &h, 0);
+    const size_t cap = probe_surface_size();
+    if (h <= 0 || !resize_result(byte_resize, out, (int64_t)cap)) {
+        resize_result(byte_resize, out, 0);
+        return;
+    }
+    const float *heights = float_at(args[0], 0);
+    uint8_t *output = byte_mut(out, 0);
+    if (!heights || !output || probe_surface(heights, (size_t)h, output, cap) != cap)
+        resize_result(byte_resize, out, 0);
+}
+
+static void call_terrain(void *user, void *object, const void *const *args,
+                         GDExtensionInt count, void *out, GDExtensionCallError *error) {
+    *error = (GDExtensionCallError){ .error = GDEXTENSION_CALL_OK };
+    if (count != 1) {
+        error->error = count < 1 ? GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS : GDEXTENSION_CALL_ERROR_TOO_MANY_ARGUMENTS;
+        error->expected = 1;
+        return;
+    }
+    if (type_of(args[0]) != FLOATS) {
+        error->error = GDEXTENSION_CALL_ERROR_INVALID_ARGUMENT;
+        error->argument = 0;
+        error->expected = FLOATS;
+        return;
+    }
+    HostFloats heights;
+    HostBytes result;
+    read_floats(&heights, (void *)args[0]);
+    make_bytes(&result, NULL);
+    const void *inputs[] = { &heights };
+    terrain(user, object, inputs, &result);
+    return_bytes(out, &result);
+    drop_bytes(&result);
+    drop_floats(&heights);
+}
+
 static void free_instance(void *user, void *instance) {
     (void)user;
     (void)instance;
@@ -103,11 +147,12 @@ static void initialize(void *user, GDExtensionInitializationLevel level) {
     make_name(&size, "size");
     make_name(&resize, "resize");
     byte_size = builtin(BYTES, &size, BYTE_SIZE_HASH);
+    byte_resize = builtin(BYTES, &resize, BYTE_RESIZE_HASH);
     float_size = builtin(FLOATS, &size, FLOAT_SIZE_HASH);
     int_resize = builtin(INTS, &resize, INT_RESIZE_HASH);
     drop_name(&size);
     drop_name(&resize);
-    if (!byte_size || !float_size || !int_resize) return;
+    if (!byte_size || !float_size || !int_resize || !byte_resize) return;
 
     HostName parent, method, empty, tiles, heights;
     HostString hint;
@@ -136,6 +181,17 @@ static void initialize(void *user, GDExtensionInitializationLevel level) {
         .arguments_info = arguments, .arguments_metadata = meta,
     };
     register_method(library, &class_name, &definition);
+    HostName terrain_method;
+    make_name(&terrain_method, "terrain");
+    GDExtensionPropertyInfo mesh = { .type = BYTES, .name = &empty, .class_name = &empty, .hint_string = &hint };
+    const GDExtensionClassMethodInfo surface = {
+        .name = &terrain_method, .call_func = call_terrain, .ptrcall_func = terrain,
+        .method_flags = GDEXTENSION_METHOD_FLAG_NORMAL | GDEXTENSION_METHOD_FLAG_STATIC,
+        .has_return_value = 1, .return_value_info = &mesh, .argument_count = 1,
+        .arguments_info = &arguments[1], .arguments_metadata = meta,
+    };
+    register_method(library, &class_name, &surface);
+    drop_name(&terrain_method);
     registered = 1;
     drop_string(&hint);
     drop_name(&heights);
@@ -184,6 +240,7 @@ GDExtensionBool probe_init(GDExtensionInterfaceGetProcAddress get,
     LOAD(unregister_class, ClassdbUnregisterExtensionClass, "classdb_unregister_extension_class");
     LOAD(register_method, ClassdbRegisterExtensionClassMethod, "classdb_register_extension_class_method");
     LOAD(byte_at, PackedByteArrayOperatorIndexConst, "packed_byte_array_operator_index_const");
+    LOAD(byte_mut, PackedByteArrayOperatorIndex, "packed_byte_array_operator_index");
     LOAD(float_at, PackedFloat32ArrayOperatorIndexConst, "packed_float32_array_operator_index_const");
     LOAD(int_at, PackedInt32ArrayOperatorIndex, "packed_int32_array_operator_index");
 #undef LOAD
@@ -191,6 +248,8 @@ GDExtensionBool probe_init(GDExtensionInterfaceGetProcAddress get,
     read_bytes = to_type(BYTES);
     read_floats = to_type(FLOATS);
     return_ints = from_type(INTS);
+    return_bytes = from_type(BYTES);
+    make_bytes = constructor(BYTES, 0);
     make_ints = constructor(INTS, 0);
     make_string = constructor(GDEXTENSION_VARIANT_TYPE_STRING, 0);
     drop_bytes = destructor(BYTES);
@@ -198,7 +257,7 @@ GDExtensionBool probe_init(GDExtensionInterfaceGetProcAddress get,
     drop_ints = destructor(INTS);
     drop_name = destructor(NAME);
     drop_string = destructor(GDEXTENSION_VARIANT_TYPE_STRING);
-    if (!read_bytes || !read_floats || !return_ints || !make_ints || !make_string ||
+    if (!read_bytes || !read_floats || !return_ints || !return_bytes || !make_ints || !make_bytes || !make_string ||
         !drop_bytes || !drop_floats || !drop_ints || !drop_name || !drop_string) return 0;
     *init = (GDExtensionInitialization){
         .minimum_initialization_level = GDEXTENSION_INITIALIZATION_SCENE,
