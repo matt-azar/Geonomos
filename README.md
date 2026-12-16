@@ -22,11 +22,19 @@ Both runs use the same hunger decisions. Opening the gate adds movement decision
 
 ## Use the library
 
-From a Zig project with a package manifest, fetch the development branch. Commit the resulting manifest to pin the dependency.
+From a Zig project with a package manifest, fetch the development branch. Zig records the revision and package hash in your manifest.
 
 ```sh
-zig fetch --save git+https://github.com/matt-azar/geonomos.git#dev
+zig fetch --save git+https://github.com/matt-azar/Geonomos.git#dev
 ```
+
+If your network requires Git's configured proxy or credentials, clone the branch alongside your project and use a local path instead.
+
+```sh
+git clone --branch dev https://github.com/matt-azar/Geonomos.git ../geonomos
+```
+
+Add `.geonomos = .{ .path = "../geonomos" },` under `.dependencies` in `build.zig.zon`. Local paths follow the checkout as you edit it.
 
 In your build function, pass your target and optimization mode and attach the module to your application's root module.
 
