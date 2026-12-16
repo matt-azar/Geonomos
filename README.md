@@ -27,7 +27,9 @@ zig build valley -- --expand --ticks 5400
 
 The expansion increases visits from 133 to 171 and leaves the reserve $248 ahead. [Alder Reach](docs/alder-reach.md) shows how to combine the engine systems and compare changes using the same seed. The [world editing guide](docs/world.md) covers terrain brushes, building previews, undo, picking and movement.
 
-## Run a sawmill
+## Plan deliveries and production
+
+`zig build dispatch` assigns three drivers to three deliveries. Only one driver has a gate key. Sending the nearest driver to each job leaves one stop unserved, while the [dispatcher](docs/dispatch.md) covers all three in 12 steps.
 
 `zig build mill` compares one worker with two under identical demand. A second worker costs $85. The mill is $67 behind at tick 60 and $38 ahead at tick 240. [Inventory and work in progress](docs/inventory.md) explains how to reserve tools, materials and storage space while a job runs.
 
@@ -113,6 +115,7 @@ fn wantsToGraze(seed: u64, animal_id: u64, tick: u64) bool {
 | `zig build valley` | Run the same world without graphics |
 | `zig build bench-routes -Doptimize=ReleaseFast` | Compare 1,024 paths with shared navigation |
 | `zig build bench-batch -Doptimize=ReleaseFast` | Verify independent routes with one, two and four workers |
+| `zig build bench-dispatch -Doptimize=ReleaseFast` | Compare travel costs and match 64 drivers to 24 stops |
 | `zig build bench-spatial -Doptimize=ReleaseFast` | Compare proximity queries for 8,192 agents |
 | `zig build bench -Doptimize=ReleaseFast` | Time 4,194,304 streams with one draw each and verify the checksum |
 

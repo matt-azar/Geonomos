@@ -71,3 +71,16 @@ Run `zig build bench-spatial -Doptimize=ReleaseFast`. This [independent benchmar
 | Store all neighborhoods, four workers | 1.59 |
 
 These are medians of six runs on the VM above. Each run rotates operation order and reports a median of nine samples. Counting and collecting evaluate flag, ID and distance predicates together. An earlier version that skipped the distance test on a rejected flag took 3.26 ms to count and 3.41 ms to collect on this mixed population. The [cached lists](spatial.md#cache-a-set-of-lists) need both a count and a fill pass. Use them when multiple systems need the same results. For one pass the individual queries use less memory.
+
+## Delivery assignments
+
+Run `zig build bench-dispatch -Doptimize=ReleaseFast`. The [fixture](../bench/dispatch.zig) evaluates 64 drivers against 24 stops on the 96 × 96 road map. Each has one of two gate policies. It checks all 1,536 costs, including unreachable destinations, then fills every job with assignment checksum `d5ecd0c5ca48fb8a`. The following medians come from five runs on the VM above. Each run rotates the order of methods over seven samples. The map, road transform and regions are ready before timing.
+
+| Operation | Median ms |
+| --- | ---: |
+| Four workers, full A* paths and cost extraction | 56.95 |
+| Four workers, A* costs only | 55.29 |
+| One worker, rebuild 48 reverse fields and read costs | 78.28 |
+| Solve the assignment from existing costs | 0.011 |
+
+The estimate for one [assignment](dispatch.md) averages 100 solves per sample. Computing the matrix dominated this workload. The cost-only batch retained 933,256 bytes across its internal arrays. Asking for full paths grew the same batch to 1,987,976 bytes. Both reuse the node and heap scratch. This excludes input requests and the caller's cost matrix. Skipping path storage made a larger difference to memory than to wall time.

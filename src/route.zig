@@ -134,14 +134,25 @@ pub const Search = struct {
     }
 
     /// Returns null for blocked or disconnected endpoints. The returned slice
-    /// belongs to this search until the next find or deinit.
+    /// belongs to this search until the next query or deinit.
     pub fn find(self: *Search, map: *const Map, start: usize, goal: usize) !?Path {
         return self.findWith(map, start, goal, .{});
     }
 
     /// Use a road penalty and gate permissions without duplicating the map.
     pub fn findWith(self: *Search, map: *const Map, start: usize, goal: usize, policy: Policy) !?Path {
+        return self.reconstruct(map, start, goal, policy, false);
+    }
+
+    /// The same search and expansion count without tracing or allocating
+    /// a path. Useful when comparing many candidate destinations.
+    pub fn cost(self: *Search, map: *const Map, start: usize, goal: usize, policy: Policy) !?u64 {
         return self.run(map, start, goal, policy, false);
+    }
+
+    /// Never calls the allocator. Reserve only nodes and heap on the caller.
+    pub fn costBounded(self: *Search, map: *const Map, start: usize, goal: usize, policy: Policy) !?u64 {
+        return self.run(map, start, goal, policy, true);
     }
 
     /// Reserve on the caller before sharing this search with a worker.
@@ -155,14 +166,22 @@ pub const Search = struct {
     /// Never invokes the allocator. Returns OutOfMemory if the reserved
     /// scratch is insufficient. The search can be retried with findWith.
     pub fn findBounded(self: *Search, map: *const Map, start: usize, goal: usize, policy: Policy) !?Path {
-        return self.run(map, start, goal, policy, true);
+        return self.reconstruct(map, start, goal, policy, true);
     }
 
-    fn addCell(self: *Search, cell: usize, comptime bounded: bool) !void {
-        if (bounded) try self.path.appendBounded(@intCast(cell)) else try self.path.append(self.allocator, @intCast(cell));
+    fn reconstruct(self: *Search, map: *const Map, start: usize, goal: usize, policy: Policy, comptime bounded: bool) !?Path {
+        const price = try self.run(map, start, goal, policy, bounded) orelse return null;
+        var at = goal;
+        while (true) {
+            if (bounded) try self.path.appendBounded(@intCast(at)) else try self.path.append(self.allocator, @intCast(at));
+            if (at == start) break;
+            at = self.nodes.items[at].link.parent;
+        }
+        std.mem.reverse(u32, self.path.items);
+        return .{ .cells = self.path.items, .cost = price };
     }
 
-    fn run(self: *Search, map: *const Map, start: usize, goal: usize, policy: Policy, comptime bounded: bool) !?Path {
+    fn run(self: *Search, map: *const Map, start: usize, goal: usize, policy: Policy, comptime bounded: bool) !?u64 {
         const cells = map.grid.cells;
         self.expanded = 0;
         self.heap.clearRetainingCapacity();
@@ -170,10 +189,7 @@ pub const Search = struct {
         if (start >= cells.len or goal >= cells.len) return error.InvalidCell;
         try map.validate(policy);
         if (cells[start].weight == 0 and !policy.leave_blocked) return null;
-        if (start == goal) {
-            try self.addCell(start, bounded);
-            return .{ .cells = self.path.items, .cost = 0 };
-        }
+        if (start == goal) return 0;
         if (cells[goal].weight == 0) return null;
         if (cells[start].weight != 0 and !(map.connected(start, goal, policy.gates) orelse true)) return null;
         const width = map.grid.width;
@@ -200,16 +216,7 @@ pub const Search = struct {
             if (nodes[i].link.closed) continue;
             nodes[i].link.closed = true;
             self.expanded += 1;
-            if (i == goal) {
-                var at = goal;
-                while (true) {
-                    try self.addCell(at, bounded);
-                    if (at == start) break;
-                    at = nodes[at].link.parent;
-                }
-                std.mem.reverse(u32, self.path.items);
-                return .{ .cells = self.path.items, .cost = nodes[i].cost };
-            }
+            if (i == goal) return nodes[i].cost;
             const x: i64 = @intCast(i % width);
             const z: i64 = @intCast(i / width);
             var mask = cells[i].mask(policy.gates);
@@ -217,11 +224,11 @@ pub const Search = struct {
                 const d = @ctz(mask);
                 const j: usize = @intCast(@as(isize, @intCast(i)) + delta[d]);
                 const distance = if (d < 4) straight else diagonal;
-                const cost = nodes[i].cost + distance * cells[j].cost(policy);
+                const price = nodes[i].cost + distance * cells[j].cost(policy);
                 const next = &nodes[j];
-                if (next.stamp == self.stamp and (next.link.closed or next.cost <= cost)) continue;
-                next.* = .{ .stamp = self.stamp, .link = .{ .parent = @intCast(i) }, .cost = cost };
-                try self.push(target.priority(cost, j, x + step_x[d], z + step_z[d], cells[j].far), bounded);
+                if (next.stamp == self.stamp and (next.link.closed or next.cost <= price)) continue;
+                next.* = .{ .stamp = self.stamp, .link = .{ .parent = @intCast(i) }, .cost = price };
+                try self.push(target.priority(price, j, x + step_x[d], z + step_z[d], cells[j].far), bounded);
             }
         }
         return null;

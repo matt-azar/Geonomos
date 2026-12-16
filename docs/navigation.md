@@ -55,6 +55,17 @@ Worker count is capped at the number of requests. Each active lane needs one 16-
 
 Run `zig build bench-batch -Doptimize=ReleaseFast` for a fixed set of independent requests and mixed profiles. The [benchmark](../bench/batch.zig) also verifies the ordered cells, costs and expansions against serial searches.
 
+### Compare costs alone
+
+Use `try search.cost(&map, start, goal, profile)` or `costBounded` to skip path reconstruction. The latter only requires space for nodes and the heap. For a batch, pass one output entry per request. Unreachable trips yield null. A successful call fills the slice in request order. Failure leaves the caller's output unchanged. Either way, a cost run invalidates previous path views from the batch.
+
+```zig
+var costs: [trips.len]?u64 = undefined;
+try batch.runCosts(io, 4, &map, &trips, &costs);
+```
+
+The [dispatch example](dispatch.md) uses those costs to select drivers. It obtains full paths only for the selected jobs. Existing buffers in a reused batch retain their capacity even after a cost-only call.
+
 ## Shared destinations
 
 ```zig

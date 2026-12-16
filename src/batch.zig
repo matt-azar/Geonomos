@@ -26,22 +26,30 @@ const Span = struct {
     expanded: usize = 0,
     cost: u64 = 0,
     retry: bool = false,
+    reachable: bool = false,
 };
 
 const Lane = struct {
     search: route.Search,
     paths: std.ArrayList(u32) = .empty,
 
-    fn prepare(self: *Lane, map: *const route.Map, requests: usize) !void {
+    fn prepare(self: *Lane, map: *const route.Map, requests: usize, costs_only: bool) !void {
         const n = map.grid.cells.len;
         const side_sum = map.grid.width + map.grid.height;
-        const path_size = @min(n, 2 * side_sum);
+        const path_size = if (costs_only) 0 else @min(n, 2 * side_sum);
         self.paths.clearRetainingCapacity();
         try self.search.reserve(n, @min(n * 4, 8 * side_sum), path_size);
         try self.paths.ensureTotalCapacityPrecise(self.search.allocator, @min(65536, requests *| path_size));
     }
 
-    fn query(self: *Lane, map: *const route.Map, q: Request, comptime bounded: bool) !Span {
+    fn query(self: *Lane, map: *const route.Map, q: Request, comptime bounded: bool, costs_only: bool) !Span {
+        if (costs_only) {
+            const price = if (bounded)
+                try self.search.costBounded(map, q.start, q.goal, q.policy)
+            else
+                try self.search.cost(map, q.start, q.goal, q.policy);
+            return .{ .cost = price orelse 0, .reachable = price != null, .expanded = self.search.expanded };
+        }
         const result = if (bounded)
             try self.search.findBounded(map, q.start, q.goal, q.policy)
         else
@@ -53,7 +61,7 @@ const Lane = struct {
         } else {
             try self.paths.appendSlice(self.search.allocator, path.cells);
         }
-        return .{ .first = first, .end = self.paths.items.len, .expanded = self.search.expanded, .cost = path.cost };
+        return .{ .first = first, .end = self.paths.items.len, .expanded = self.search.expanded, .cost = path.cost, .reachable = true };
     }
 };
 
@@ -62,11 +70,12 @@ const Work = struct {
     requests: []const Request,
     lanes: []Lane,
     spans: []Span,
+    costs_only: bool,
 
     fn process(self: *const Work, lane: usize, stride: usize) void {
         var i = lane;
         while (i < self.requests.len) : (i += stride) {
-            self.spans[i] = self.lanes[lane].query(self.map, self.requests[i], true) catch |err| switch (err) {
+            self.spans[i] = self.lanes[lane].query(self.map, self.requests[i], true, self.costs_only) catch |err| switch (err) {
                 error.OutOfMemory => .{ .retry = true },
                 // All endpoints and policies were checked on the caller.
                 error.InvalidCell, error.InvalidWeight, error.RoadsNotPrepared => unreachable,
@@ -118,7 +127,7 @@ pub const Batch = struct {
         const paths = self.lanes.items[index % self.active].paths.items;
         return .{
             .expanded = span.expanded,
-            .path = if (span.first == span.end) null else .{
+            .path = if (!span.reachable) null else .{
                 .cells = paths[span.first..span.end],
                 .cost = span.cost,
             },
@@ -128,8 +137,20 @@ pub const Batch = struct {
     /// Invalidates previous results, including on failure. No partial batch
     /// is published if validation, allocation or the job group fails.
     pub fn run(self: *Batch, io: std.Io, workers: usize, map: *const route.Map, requests: []const Request) !void {
+        return self.compute(io, workers, map, requests, null);
+    }
+
+    /// Write one optional cost per request, without building any paths.
+    /// The caller owns the output. It is unchanged on failure. As with run,
+    /// this invalidates prior batch results and requires stable inputs.
+    pub fn runCosts(self: *Batch, io: std.Io, workers: usize, map: *const route.Map, requests: []const Request, output: []?u64) !void {
+        return self.compute(io, workers, map, requests, output);
+    }
+
+    fn compute(self: *Batch, io: std.Io, workers: usize, map: *const route.Map, requests: []const Request, output: ?[]?u64) !void {
         self.active = 0;
         self.retries = 0;
+        if (output) |costs| if (costs.len != requests.len) return error.SizeMismatch;
         const n = try jobs.laneCount(workers, requests.len);
         self.revision = map.revision;
         if (n == 0) return;
@@ -144,9 +165,9 @@ pub const Batch = struct {
         }
         const lanes = self.lanes.items[0..n];
         for (lanes, 0..) |*lane, i| {
-            try lane.prepare(map, 1 + (requests.len - 1 - i) / n);
+            try lane.prepare(map, 1 + (requests.len - 1 - i) / n, output != null);
         }
-        const work = Work{ .map = map, .requests = requests, .lanes = lanes, .spans = self.spans.items };
+        const work = Work{ .map = map, .requests = requests, .lanes = lanes, .spans = self.spans.items, .costs_only = output != null };
         try jobs.lanes(io, workers, requests.len, &work, Work.process);
 
         // Retry only the requests that exceeded a capacity estimate. A
@@ -154,9 +175,11 @@ pub const Batch = struct {
         for (self.spans.items, requests, 0..) |*span, req, i| {
             if (!span.retry) continue;
             self.retries += 1;
-            span.* = try lanes[i % n].query(map, req, false);
+            span.* = try lanes[i % n].query(map, req, false, output != null);
         }
-        self.active = n;
+        if (output) |costs| {
+            for (costs, self.spans.items) |*price, span| price.* = if (span.reachable) span.cost else null;
+        } else self.active = n;
     }
 };
 
@@ -199,9 +222,11 @@ test "ordered paths, costs and expansions match serial searches across edits and
         try batch.run(t.io, workers, &map, &qs);
         try t.expectEqual(qs.len, batch.count());
         try t.expectEqual(map.revision, batch.revision);
+        var costs: [qs.len]?u64 = undefined;
         for (qs, 0..) |q, i| {
             const expected = try search.findWith(&map, q.start, q.goal, q.policy);
             const result = try batch.get(i);
+            costs[i] = if (result.path) |path| path.cost else null;
             try t.expectEqual(search.expanded, result.expanded);
             if (expected) |p| {
                 const actual = result.path orelse return error.MissingPath;
@@ -209,6 +234,11 @@ test "ordered paths, costs and expansions match serial searches across edits and
                 try t.expectEqualSlices(u32, p.cells, actual.cells);
             } else try t.expect(result.path == null);
         }
+        var actual: [qs.len]?u64 = undefined;
+        try batch.runCosts(t.io, workers, &map, &qs, &actual);
+        try t.expectEqualSlices(?u64, &costs, &actual);
+        try t.expectEqual(0, batch.count());
+        try t.expectError(error.InvalidRequest, batch.get(0));
     }
     try t.expectError(error.InvalidRequest, batch.get(qs.len));
     try batch.run(t.io, 64, &map, qs[0..3]);
@@ -236,6 +266,14 @@ fn longDetour(a: Allocator) !void {
     defer batch.deinit();
     errdefer std.debug.assert(batch.count() == 0);
     const requests: [8]Request = @splat(.{ .start = 0, .goal = n - 1 });
+    var costs: [requests.len]?u64 = @splat(123);
+    try batch.runCosts(t.io, 2, &map, &requests, &costs);
+    for (costs) |price| try t.expectEqual((11 * width + 9) * route.straight, price.?);
+    try t.expectEqual(0, batch.retries);
+    for (batch.lanes.items) |lane| {
+        try t.expectEqual(0, lane.paths.capacity);
+        try t.expectEqual(0, lane.search.path.capacity);
+    }
     try batch.run(t.io, 2, &map, &requests);
     try t.expectEqual(requests.len, batch.retries);
     try batch.run(t.io, 2, &map, &requests);
@@ -262,6 +300,7 @@ test "bounded searches never allocate and can be retried after each capacity err
     try t.expectError(error.OutOfMemory, search.findBounded(&map, 0, 63, .{}));
     try search.reserve(64, 256, 1);
     try t.expectError(error.OutOfMemory, search.findBounded(&map, 0, 63, .{}));
+    try t.expectEqual(route.diagonal * 7, (try search.costBounded(&map, 0, 63, .{})).?);
     try search.reserve(64, 256, 8);
     search.allocator = .failing;
     defer search.allocator = t.allocator;
@@ -289,4 +328,18 @@ test "repeating the same batch after warm-up needs no allocator and preserves st
     try t.expectEqual(kept, batch.retainedBytes());
     try t.expectEqual(allocations, tracked.alloc_index);
     try t.expectEqual(resizes, tracked.resize_index);
+}
+
+test "a failed cost batch leaves caller output unchanged" {
+    var map = try route.Map.init(t.allocator, 8, 8);
+    defer map.deinit();
+    var batch: Batch = .{ .allocator = .failing };
+    defer batch.deinit();
+    var costs: [2]?u64 = .{ 5, 0 };
+    var qs: [2]Request = @splat(.{ .start = 0, .goal = 1 });
+    try t.expectError(error.SizeMismatch, batch.runCosts(t.io, 1, &map, &qs, costs[0..1]));
+    try t.expectError(error.OutOfMemory, batch.runCosts(t.io, 1, &map, &qs, &costs));
+    qs[1].goal = 64;
+    try t.expectError(error.InvalidCell, batch.runCosts(t.io, 1, &map, &qs, &costs));
+    try t.expectEqualSlices(?u64, &.{ 5, 0 }, &costs);
 }

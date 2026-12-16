@@ -31,11 +31,13 @@ jobs:
           zig build run
           zig build crossing
           zig build mill
+          zig build dispatch
           zig build web
           zig build check-replay
           zig build bench -Doptimize=ReleaseFast
           zig build bench-routes -Doptimize=ReleaseFast
           zig build bench-batch -Doptimize=ReleaseFast
+          zig build bench-dispatch -Doptimize=ReleaseFast
           zig build bench-spatial -Doptimize=ReleaseFast
       - name: Verify the public package at the pushed commit
         if: github.event_name == 'push' && github.repository == 'matt-azar/Geonomos'

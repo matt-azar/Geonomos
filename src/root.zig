@@ -3,12 +3,14 @@
 //!
 //! Start with `World` for fixed-step state, entities, events and saves.
 //! Use `route` for individual and parallel paths, `flow` for destinations
-//! shared by many agents and `spatial` for proximity queries. Terrain,
+//! shared by many agents and `spatial` for proximity queries. `dispatch`
+//! assigns workers and `inventory` reserves goods and storage. Terrain,
 //! editing, scene generation and animation work without a graphics device.
 //! Each module can also be used independently.
 pub const rng = @import("rng.zig");
 pub const storage = @import("storage.zig");
 pub const inventory = @import("inventory.zig");
+pub const dispatch = @import("dispatch.zig");
 pub const jobs = @import("jobs.zig");
 pub const terrain = @import("terrain.zig");
 pub const surface = @import("surface.zig");
@@ -38,6 +40,7 @@ test {
     _ = rng;
     _ = storage;
     _ = inventory;
+    _ = dispatch;
     _ = jobs;
     _ = terrain;
     _ = surface;
