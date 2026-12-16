@@ -39,6 +39,33 @@ async function point(page, x, z, height = 0) {
     }, [x,z,height]);
 }
 
+async function documentation(browser) {
+    const page = await browser.newPage({offline:true});
+    const files = new Map([
+        ['index.html','text/html'], ['main.js','text/javascript'],
+        ['main.wasm','application/wasm'], ['sources.tar','application/x-tar'],
+    ]);
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    await page.route('**/*', route => {
+        const url = new URL(route.request().url());
+        const name = url.pathname.slice(1);
+        if (url.origin !== 'http://localhost' || !files.has(name)) {
+            errors.push('Unexpected documentation request ' + url.href);
+            return route.abort();
+        }
+        return route.fulfill({path:'zig-out/docs/' + name, contentType:files.get(name)});
+    });
+    await page.goto('http://localhost/index.html');
+    await page.locator('a[href="#geonomos.surface"]').click();
+    await page.getByRole('link', {name:'Patch', exact:true}).first().click();
+    await page.waitForFunction(() => document.body.innerText.includes('update('));
+    await page.locator('#search').fill('Neighborhoods');
+    await page.waitForFunction(() => document.querySelector('#listSearchResults').textContent.includes('geonomos.spatial.Neighborhoods'));
+    console.log('API reference navigation and search passed.');
+    await page.close();
+}
+
 async function desktop(browser) {
     const p = await open(browser, 1280, 800);
     const click = id => p.locator('#' + id).click();
@@ -271,8 +298,11 @@ async function phone(browser) {
         headless:true, args:['--enable-unsafe-swiftshader','--use-angle=swiftshader'],
     });
     try {
-        await desktop(browser);
-        await phone(browser);
+        if (process.argv.includes('--docs') || process.argv.includes('--docs-only')) await documentation(browser);
+        if (!process.argv.includes('--docs-only')) {
+            await desktop(browser);
+            await phone(browser);
+        }
         assert.deepEqual(errors, []);
     } finally {
         await browser.close();

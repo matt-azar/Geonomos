@@ -10,6 +10,13 @@ pub fn build(b: *std.Build) void {
     });
     const tests = b.step("test", "Test engine modules and headless examples");
     tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = geo })).step);
+    const api = b.addLibrary(.{ .name = "geonomos", .root_module = geo });
+    const reference = b.addInstallDirectory(.{
+        .source_dir = api.getEmittedDocs(),
+        .install_dir = .prefix,
+        .install_subdir = "docs",
+    });
+    b.step("docs", "Generate searchable Zig API documentation").dependOn(&reference.step);
 
     inline for (.{
         .{ "reserve", "examples/reserve.zig", "run", "Simulate one day in a reserve" },

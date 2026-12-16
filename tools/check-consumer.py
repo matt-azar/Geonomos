@@ -1,5 +1,6 @@
 """Test a fresh downstream Zig project, optionally in Godot's native host."""
 import argparse
+import gzip
 import json
 import os
 from pathlib import Path
@@ -15,12 +16,24 @@ FIXTURE = ROOT / "tools" / "consumer"
 
 
 def package(source):
-    """Include tracked files with working-tree contents. Zig applies .paths."""
-    files = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT)
-    with tarfile.open(source, "w:gz", format=tarfile.GNU_FORMAT) as archive:
-        for name in files.decode("utf-8").split("\0"):
-            if name:
-                archive.add(ROOT / name, "geonomos/" + name, recursive=False)
+    """Reproducible tracked sources with working-tree contents and Git modes."""
+    files = subprocess.check_output(["git", "ls-files", "--stage", "-z"], cwd=ROOT)
+    with source.open("wb") as raw, gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0) as compressed:
+        with tarfile.open(fileobj=compressed, mode="w", format=tarfile.GNU_FORMAT) as archive:
+            for entry in files.decode("utf-8").split("\0"):
+                if not entry:
+                    continue
+                meta, name = entry.split("\t", 1)
+                mode, _, stage = meta.split()
+                if mode not in ("100644", "100755") or stage != "0":
+                    raise ValueError(f"Expected a tracked source file at {name}")
+                if name.startswith(".github/") or name == ".gitignore":
+                    continue
+                info = tarfile.TarInfo("geonomos/" + name)
+                info.mode = 0o755 if mode == "100755" else 0o644
+                with (ROOT / name).open("rb") as f:
+                    info.size = os.fstat(f.fileno()).st_size
+                    archive.addfile(info, f)
 
 
 def bindings(editor, work, env):
@@ -110,6 +123,7 @@ def run(root, editor, optimize):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--godot", nargs="?", const="godot", help="Also test with a Godot 4.7 editor")
+    parser.add_argument("--package", action="store_true", help="Keep the tested source archive in zig-out")
     parser.add_argument("--optimize", choices=("debug", "safe", "fast", "small"), default="debug")
     opts = parser.parse_args()
     editor = shutil.which(opts.godot) if opts.godot else None
@@ -119,3 +133,8 @@ if __name__ == "__main__":
     cache.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="consumer-", dir=cache) as temp:
         run(Path(temp), editor, opts.optimize)
+        if opts.package:
+            target = ROOT / "zig-out" / "geonomos.tar.gz"
+            target.parent.mkdir(exist_ok=True)
+            os.replace(Path(temp) / "geonomos.tar.gz", target)
+            print(f"Verified {target}")

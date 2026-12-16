@@ -2,7 +2,7 @@
 
 Geonomos is an open-source 3D simulation and management game engine in development, written in Zig.
 
-**0.4.0-dev** includes a fixed-step simulation, stable entities, scheduled events, versioned saves, deterministic random streams, grids, jobs, spatial queries, pathfinding, terrain editing, 3D picking, instanced meshes, procedural animation and an optional WebGL 2 host. It runs headless with **Zig 0.17.1**.
+**0.5.0-dev** runs headless with **Zig 0.17.1**. Build a world with stable entities, scheduled events and deterministic random streams. Record and replay decisions, route crowds across editable terrain or render a scene with the optional WebGL 2 host.
 
 ## Manage Alder Reach
 
@@ -64,7 +64,7 @@ Use the [spatial index](docs/spatial.md) to count nearby visitors, locate the ne
 
 ## Use the library
 
-From a Zig project with a package manifest, fetch the development branch. Zig records the revision and package hash in your manifest.
+From a Zig project with a package manifest, fetch the development branch. Zig records the revision and package hash in your manifest. The [setup guide](docs/getting-started.md) includes a minimal application, offline packages and a searchable API reference.
 
 ```sh
 zig fetch --save git+https://github.com/matt-azar/Geonomos.git#dev
@@ -102,7 +102,8 @@ fn wantsToGraze(seed: u64, animal_id: u64, tick: u64) bool {
 | --- | --- |
 | `zig build` | Install the headless example executables in `zig-out/bin` |
 | `zig build test` | Check the engine modules and examples |
-| `python3 tools/check-consumer.py` | Fetch the package into a fresh host project and compare standalone and native results |
+| `python3 tools/check-consumer.py --package` | Verify a fresh consumer and write `zig-out/geonomos.tar.gz` |
+| `zig build docs` | Generate the searchable Zig API reference in `zig-out/docs` |
 | `zig build web` | Package the reserve as a standalone HTML file and build its WebAssembly module |
 | `zig build valley` | Run the same world without graphics |
 | `zig build bench-routes -Doptimize=ReleaseFast` | Compare 1,024 paths with shared navigation |

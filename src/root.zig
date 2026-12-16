@@ -1,4 +1,11 @@
-//! Deterministic building blocks for simulation games.
+//! Geonomos provides deterministic building blocks for simulation and
+//! management games. Import this module as `geonomos`.
+//!
+//! Start with `World` for fixed-step state, entities, events and saves.
+//! Use `route` for individual and parallel paths, `flow` for destinations
+//! shared by many agents and `spatial` for proximity queries. Terrain,
+//! editing, scene generation and animation work without a graphics device.
+//! Each module can also be used independently.
 pub const rng = @import("rng.zig");
 pub const storage = @import("storage.zig");
 pub const jobs = @import("jobs.zig");
