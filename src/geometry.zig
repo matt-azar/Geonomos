@@ -118,3 +118,167 @@ test "projection and picking agree across orbit angles" {
     }
     try t.expectError(error.InvalidCamera, Camera.orbit(p, 0, 1, 0, 1));
 }
+
+/// Affine frame in column order. Operations after a frame act in local
+/// coordinates. The last column is the position of the local origin.
+pub const Transform = extern struct {
+    x: Vec3 = .init(1, 0, 0),
+    y: Vec3 = .init(0, 1, 0),
+    z: Vec3 = .init(0, 0, 1),
+    pos: Vec3 = .init(0, 0, 0),
+
+    pub const identity = Transform{};
+
+    pub fn at(pos: Vec3) Transform {
+        return .{ .pos = pos };
+    }
+
+    pub fn vector(self: Transform, v: Vec3) Vec3 {
+        return self.x.scale(v.x).plus(self.y.scale(v.y)).plus(self.z.scale(v.z));
+    }
+
+    pub fn point(self: Transform, p: Vec3) Vec3 {
+        return self.pos.plus(self.vector(p));
+    }
+
+    pub fn compose(parent: Transform, child: Transform) Transform {
+        return .{
+            .x = parent.vector(child.x),
+            .y = parent.vector(child.y),
+            .z = parent.vector(child.z),
+            .pos = parent.point(child.pos),
+        };
+    }
+
+    pub fn translated(self: Transform, v: Vec3) Transform {
+        var result = self;
+        result.pos = self.point(v);
+        return result;
+    }
+
+    pub fn scaled(self: Transform, v: Vec3) Transform {
+        return .{ .x = self.x.scale(v.x), .y = self.y.scale(v.y), .z = self.z.scale(v.z), .pos = self.pos };
+    }
+
+    pub fn uniform(self: Transform, k: f32) Transform {
+        return self.scaled(.init(k, k, k));
+    }
+
+    pub fn yaw(self: Transform, angle: f32) Transform {
+        const c = @cos(angle);
+        const s = @sin(angle);
+        return self.compose(.{ .x = .init(c, 0, -s), .z = .init(s, 0, c) });
+    }
+
+    pub fn pitch(self: Transform, angle: f32) Transform {
+        const c = @cos(angle);
+        const s = @sin(angle);
+        return self.compose(.{ .y = .init(0, c, s), .z = .init(0, -s, c) });
+    }
+
+    pub fn roll(self: Transform, angle: f32) Transform {
+        const c = @cos(angle);
+        const s = @sin(angle);
+        return self.compose(.{ .x = .init(c, s, 0), .y = .init(-s, c, 0) });
+    }
+
+    /// Fit a centered unit box between two endpoints with its local Y axis
+    /// following the segment. A coincident pair has no orientation.
+    pub fn beam(a: Vec3, b: Vec3, width: f32) ?Transform {
+        const y = b.minus(a);
+        if (width <= 0 or !std.math.isFinite(width) or !y.finite() or !(y.dot(y) > 0)) return null;
+        const dir = y.unit();
+        const up = if (@abs(dir.y) < 0.95) Vec3.init(0, 1, 0) else Vec3.init(0, 0, 1);
+        const x = dir.cross(up).unit();
+        return .{
+            .x = x.scale(width),
+            .y = y,
+            .z = x.cross(dir).scale(width),
+            .pos = a.plus(y.scale(0.5)),
+        };
+    }
+
+    pub fn inverse(self: Transform) ?Transform {
+        var a = self.y.cross(self.z);
+        var b = self.z.cross(self.x);
+        var c = self.x.cross(self.y);
+        const det = self.x.dot(a);
+        if (det == 0 or !std.math.isFinite(det)) return null;
+        a = a.scale(1 / det);
+        b = b.scale(1 / det);
+        c = c.scale(1 / det);
+        const result = Transform{
+            .x = .init(a.x, b.x, c.x),
+            .y = .init(a.y, b.y, c.y),
+            .z = .init(a.z, b.z, c.z),
+            .pos = .init(-a.dot(self.pos), -b.dot(self.pos), -c.dot(self.pos)),
+        };
+        if (!result.x.finite() or !result.y.finite() or !result.z.finite() or !result.pos.finite()) return null;
+        return result;
+    }
+
+    /// Preserve the ray parameter even when the frame includes scale.
+    pub fn ray(self: Transform, r: Ray) Ray {
+        return .{ .origin = self.point(r.origin), .direction = self.vector(r.direction) };
+    }
+};
+
+pub const Bounds = struct {
+    min: Vec3,
+    max: Vec3,
+
+    /// For an oriented box, first take the ray into local coordinates
+    /// with the inverse transform. A ray starting inside returns zero.
+    pub fn intersect(self: Bounds, ray: Ray) ?f32 {
+        if (!ray.origin.finite() or !ray.direction.finite() or !self.min.finite() or !self.max.finite()) return null;
+        var near: f32 = 0;
+        var far = std.math.inf(f32);
+        inline for (.{ "x", "y", "z" }) |axis| {
+            const lo = @field(self.min, axis);
+            const hi = @field(self.max, axis);
+            const o = @field(ray.origin, axis);
+            const d = @field(ray.direction, axis);
+            if (lo > hi) return null;
+            if (d == 0) {
+                if (o < lo or o > hi) return null;
+            } else {
+                const a = (lo - o) / d;
+                const b = (hi - o) / d;
+                near = @max(near, @min(a, b));
+                far = @min(far, @max(a, b));
+                if (far < near) return null;
+            }
+        }
+        return if (std.math.isFinite(near)) near else null;
+    }
+};
+
+test "nested affine frames and local picking preserve the ray parameter" {
+    const t = std.testing;
+    const parent = Transform.at(.init(4, 3, -7)).yaw(0.47).scaled(.init(2, 0.4, 3));
+    const local = Transform.at(.init(1, -1, 0)).roll(-0.2).pitch(0.56);
+    const model = parent.compose(local);
+    const v = Vec3.init(-1.3, 3.1, 0.7);
+    try t.expect(model.point(v).minus(parent.point(local.point(v))).length() < 0.00001);
+    const inverse = model.inverse().?;
+    try t.expect(inverse.point(model.point(v)).minus(v).length() < 0.00001);
+    const bounds = Bounds{ .min = .init(-1, -1, -1), .max = .init(1, 1, 1) };
+    const r = Ray{ .origin = .init(0, 0, 5), .direction = .init(0, 0, -2) };
+    try t.expectApproxEqAbs(2, bounds.intersect(inverse.ray(model.ray(r))).?, 0.00001);
+    try t.expect(bounds.intersect(.{ .origin = .init(3, 1, 0), .direction = .init(0, 0, 1) }) == null);
+    try t.expectEqual(0, bounds.intersect(.{ .origin = .init(0, 1, 0), .direction = .init(0, 1, 0) }).?);
+    try t.expect(parent.scaled(.init(0, 1, 1)).inverse() == null);
+}
+
+test "beams map end caps to their endpoints" {
+    const t = std.testing;
+    const a = Vec3.init(5, 0, -1);
+    for ([_]Vec3{ .init(5, 6, -1), .init(1, 0, -1), .init(3, 1, 9) }) |b| {
+        const beam = Transform.beam(a, b, 0.2).?;
+        try t.expect(beam.point(.init(0, -0.5, 0)).minus(a).length() < 0.00001);
+        try t.expect(beam.point(.init(0, 0.5, 0)).minus(b).length() < 0.00001);
+        try t.expect(beam.x.cross(beam.y).dot(beam.z) > 0);
+        try t.expectApproxEqAbs(0.2, beam.z.length(), 0.00001);
+    }
+    try t.expect(Transform.beam(a, a, 1) == null);
+}

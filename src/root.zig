@@ -4,6 +4,8 @@ pub const storage = @import("storage.zig");
 pub const jobs = @import("jobs.zig");
 pub const terrain = @import("terrain.zig");
 pub const geometry = @import("geometry.zig");
+pub const scene = @import("scene.zig");
+pub const animation = @import("animation.zig");
 pub const layout = @import("layout.zig");
 pub const motion = @import("motion.zig");
 pub const spatial = @import("spatial.zig");
@@ -27,6 +29,8 @@ test {
     _ = jobs;
     _ = terrain;
     _ = geometry;
+    _ = scene;
+    _ = animation;
     _ = layout;
     _ = motion;
     _ = spatial;
