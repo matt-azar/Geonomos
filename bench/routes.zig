@@ -2,17 +2,18 @@
 const std = @import("std");
 const geo = @import("geonomos");
 
-const width = 96;
+pub const width = 96;
 const goal = width * width - 1;
 const visitors = 1024;
 const policy: geo.route.Policy = .{ .gates = true, .off_road = 12 };
 
-fn populate(map: *geo.route.Map) !void {
-    for (0..width * width) |i| {
-        const x = i % width;
-        const z = i / width;
+pub fn populate(map: *geo.route.Map) !void {
+    const side = map.grid.width;
+    for (0..map.grid.cells.len) |i| {
+        const x = i % side;
+        const z = i / side;
         if (x % 9 == 5 or z % 11 == 3) try map.setRoad(i, true);
-        if (x == width / 2) try map.setEdge(i - 1, i, if (z % 21 == 0) .gate else .wall);
+        if (x == side / 2) try map.setEdge(i - 1, i, if (z % 21 == 0) .gate else .wall);
         if (x % 9 == 1 and z % 11 < 2) try map.setWeight(i, 0);
     }
     map.prepareRoads();

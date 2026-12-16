@@ -4,6 +4,9 @@ const network = @import("network.zig");
 pub const Map = network.Map;
 pub const Policy = network.Policy;
 pub const Edge = network.Edge;
+pub const Batch = @import("batch.zig").Batch;
+pub const Request = @import("batch.zig").Request;
+pub const Result = @import("batch.zig").Result;
 const Allocator = std.mem.Allocator;
 pub const max_side = network.max_side;
 pub const max_weight = network.max_weight;
@@ -18,7 +21,17 @@ comptime {
         @compileError("review route key limits");
 }
 
-const Node = struct { cost: u64 = 0, parent: u32 = 0, stamp: u32 = 0, closed: bool = false };
+// A cell id uses at most 20 bits. Sharing the parent word with the closed
+// flag saves eight bytes per cell on 64-bit hosts.
+const Node = struct {
+    cost: u64 = 0,
+    stamp: u32 = 0,
+    link: packed struct(u32) {
+        parent: u31 = 0,
+        closed: bool = false,
+    } = .{},
+};
+pub const node_bytes = @sizeOf(Node);
 
 const Target = struct {
     gx: i64,
@@ -80,9 +93,9 @@ pub const Search = struct {
     }
 
     // A four-way heap keeps the priority and cell ID in one comparison.
-    fn push(self: *Search, key: u128) !void {
+    fn push(self: *Search, key: u128, comptime bounded: bool) !void {
         var child = self.heap.items.len;
-        try self.heap.append(self.allocator, key);
+        if (bounded) try self.heap.appendBounded(key) else try self.heap.append(self.allocator, key);
         const h = self.heap.items;
         while (child > 0) {
             const parent = (child - 1) / 4;
@@ -128,6 +141,28 @@ pub const Search = struct {
 
     /// Use a road penalty and gate permissions without duplicating the map.
     pub fn findWith(self: *Search, map: *const Map, start: usize, goal: usize, policy: Policy) !?Path {
+        return self.run(map, start, goal, policy, false);
+    }
+
+    /// Reserve on the caller before sharing this search with a worker.
+    /// The cell count is the map size. Heap and path counts are estimates.
+    pub fn reserve(self: *Search, cells: usize, heap: usize, path: usize) !void {
+        try self.nodes.ensureTotalCapacityPrecise(self.allocator, cells);
+        try self.heap.ensureTotalCapacityPrecise(self.allocator, heap);
+        try self.path.ensureTotalCapacityPrecise(self.allocator, path);
+    }
+
+    /// Never invokes the allocator. Returns OutOfMemory if the reserved
+    /// scratch is insufficient. The search can be retried with findWith.
+    pub fn findBounded(self: *Search, map: *const Map, start: usize, goal: usize, policy: Policy) !?Path {
+        return self.run(map, start, goal, policy, true);
+    }
+
+    fn addCell(self: *Search, cell: usize, comptime bounded: bool) !void {
+        if (bounded) try self.path.appendBounded(@intCast(cell)) else try self.path.append(self.allocator, @intCast(cell));
+    }
+
+    fn run(self: *Search, map: *const Map, start: usize, goal: usize, policy: Policy, comptime bounded: bool) !?Path {
         const cells = map.grid.cells;
         self.expanded = 0;
         self.heap.clearRetainingCapacity();
@@ -136,7 +171,7 @@ pub const Search = struct {
         try map.validate(policy);
         if (cells[start].weight == 0 and !policy.leave_blocked) return null;
         if (start == goal) {
-            try self.path.append(self.allocator, @intCast(start));
+            try self.addCell(start, bounded);
             return .{ .cells = self.path.items, .cost = 0 };
         }
         if (cells[goal].weight == 0) return null;
@@ -146,7 +181,10 @@ pub const Search = struct {
         const target = Target.init(start, goal, width, policy, cells[goal].far);
         const old = self.nodes.items.len;
         if (old < cells.len) {
-            try self.nodes.resize(self.allocator, cells.len);
+            if (bounded) {
+                if (self.nodes.capacity < cells.len) return error.OutOfMemory;
+                self.nodes.items.len = cells.len;
+            } else try self.nodes.resize(self.allocator, cells.len);
             @memset(self.nodes.items[old..], .{});
         }
         const nodes = self.nodes.items;
@@ -156,18 +194,18 @@ pub const Search = struct {
             self.stamp = 1;
         }
         nodes[start] = .{ .stamp = self.stamp };
-        try self.push(start);
+        try self.push(start, bounded);
         while (self.heap.items.len != 0) {
             const i = self.pop();
-            if (nodes[i].closed) continue;
-            nodes[i].closed = true;
+            if (nodes[i].link.closed) continue;
+            nodes[i].link.closed = true;
             self.expanded += 1;
             if (i == goal) {
                 var at = goal;
                 while (true) {
-                    try self.path.append(self.allocator, @intCast(at));
+                    try self.addCell(at, bounded);
                     if (at == start) break;
-                    at = nodes[at].parent;
+                    at = nodes[at].link.parent;
                 }
                 std.mem.reverse(u32, self.path.items);
                 return .{ .cells = self.path.items, .cost = nodes[i].cost };
@@ -181,9 +219,9 @@ pub const Search = struct {
                 const distance = if (d < 4) straight else diagonal;
                 const cost = nodes[i].cost + distance * cells[j].cost(policy);
                 const next = &nodes[j];
-                if (next.stamp == self.stamp and (next.closed or next.cost <= cost)) continue;
-                next.* = .{ .stamp = self.stamp, .parent = @intCast(i), .cost = cost };
-                try self.push(target.priority(cost, j, x + step_x[d], z + step_z[d], cells[j].far));
+                if (next.stamp == self.stamp and (next.link.closed or next.cost <= cost)) continue;
+                next.* = .{ .stamp = self.stamp, .link = .{ .parent = @intCast(i) }, .cost = cost };
+                try self.push(target.priority(cost, j, x + step_x[d], z + step_z[d], cells[j].far), bounded);
             }
         }
         return null;
@@ -191,6 +229,7 @@ pub const Search = struct {
 };
 
 test "weighted detour, local edits, corner blocking and stamp rollover" {
+    try std.testing.expectEqual(16, node_bytes);
     var map = try Map.init(std.testing.allocator, 3, 2);
     defer map.deinit();
     var search: Search = .{ .allocator = std.testing.allocator };

@@ -39,3 +39,21 @@ Worker setup is outside the timed region. The job workload is intentionally smal
 Each route row uses the same 128 origin/destination pairs on a 128×128 obstacle grid. Checksums include expansions and ordered cells, including unsuccessful requests. The original reads game flags directly. Geonomos uses a pretranslated movement map. Initial fixture translation here took 0.72–1.14 ms per class, reported separately as a single sample. Timed searches reuse allocations. A live game also pays for edits and cache invalidation.
 
 For a shared goal, compare `bench-routes` separately. It includes a reverse field build and 1,024 next-step lookups on one side and 1,024 complete A* paths on the other. It is a different workload from requests with unrelated destinations. None of these measurements establish frame time, memory use or parity for a full game.
+
+## Independent destinations
+
+```sh
+zig build bench-batch -Doptimize=ReleaseFast
+zig build bench-batch -Doptimize=ReleaseFast -- --large
+```
+
+[This benchmark](../bench/batch.zig) generates independent endpoint pairs on maps with roads, barriers, gates and obstacles. It alternates movement profiles, includes unsuccessful trips and leaves optional region labels unprepared. It compares each path cell, cost and expansion count with individual A* before and after timing. The checksum covers the same data. The benchmark warms storage and rotates the order of worker counts over seven samples. A run includes job dispatch, synchronization, searching and storing complete paths. It excludes map construction, initial allocations and result verification.
+
+On the Linux VM above, medians of four runs of that seven-sample test were as follows. All times are milliseconds per batch.
+
+| Map | Trips | 1 worker | 2 workers | 4 workers | Checksum |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 96 × 96 | 384 | 78.48 | 41.46 | 27.98 | `815ca311690800cf` |
+| 512 × 512 | 48 | 323.55 | 172.90 | 139.33 | `ee4cf2259ade2d92` |
+
+The main node array now uses 16 bytes per cell. Repeating both workloads with a 24-byte version in alternating order produced the same checksums. Four-worker medians for that version were 32.87 ms and 129.94 ms respectively. The memory reduction is predictable. Its timing effect varied by workload. Both tests used zero caller retries after warm-up. Use `retainedBytes()` to track the actual array capacities for the workload you supply. The [navigation guide](navigation.md#independent-destinations) covers storage lifetimes and retries.

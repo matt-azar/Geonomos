@@ -106,6 +106,7 @@ fn wantsToGraze(seed: u64, animal_id: u64, tick: u64) bool {
 | `zig build web` | Package the reserve as a standalone HTML file and build its WebAssembly module |
 | `zig build valley` | Run the same world without graphics |
 | `zig build bench-routes -Doptimize=ReleaseFast` | Compare 1,024 paths with shared navigation |
+| `zig build bench-batch -Doptimize=ReleaseFast` | Verify independent routes with one, two and four workers |
 | `zig build bench -Doptimize=ReleaseFast` | Time 4,194,304 streams with one draw each and verify the checksum |
 
 See the [architecture and contribution guide](docs/architecture.md), [scene and animation guide](docs/scene.md) and [separation roadmap](docs/separation.md). The [optional Godot host check](docs/separation.md#optional-godot-host) uses an isolated GDExtension. The reserve is independent of Dinosaur Park. Integration with that game remains a separate step.

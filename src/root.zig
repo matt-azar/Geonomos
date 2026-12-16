@@ -37,5 +37,6 @@ test {
     _ = motion;
     _ = spatial;
     _ = route;
+    _ = route.Batch;
     _ = flow;
 }

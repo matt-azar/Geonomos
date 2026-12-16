@@ -1,6 +1,6 @@
 # Navigation
 
-Choose `route.Search` to reconstruct one path. For a crowd going to the same destination or the nearest of several destinations, build a `flow.Field` and look up each next step. Both accept the same map, gate permissions and entry costs. They agree on minimum cost and can choose different paths at equal cost.
+Use `route.Search` to reconstruct one path. For many unrelated destinations use `route.Batch`. For a crowd going to the same destination or the nearest of several destinations, build a `flow.Field` and look up each next step. They accept the same map, gate permissions and entry costs. Search and batch return identical paths. The field agrees on minimum cost and can choose a different path at equal cost.
 
 ## Map edits
 
@@ -30,6 +30,30 @@ A base weight of zero blocks entry, even on a road. Entering a traversable road 
 After road edits, call `prepareRoads` before any search with an off-road multiplier greater than one. The map computes a Chebyshev distance transform in two passes. A* compares two lower bounds on the extra penalty. A route avoiding roads pays the extra multiplier over at least the octile distance. A route using roads pays at least the number of non-road entries needed to reach a road and then leave one at the destination end. The smaller bound is safe even with obstacles.
 
 Optionally call `try map.prepareRegions(profile.gates)` on the writer. It labels connected components for that gate policy. Disconnected requests then fail immediately. Edge and blocking changes invalidate those labels, and searches keep working without the shortcut until the writer rebuilds them. Each worker needs its own search scratch. Do not mutate or release the map while reading it.
+
+## Independent destinations
+
+```zig
+var batch: geo.route.Batch = .{ .allocator = allocator };
+defer batch.deinit();
+const trips = [_]geo.route.Request{
+    .{ .start = 0, .goal = 127, .policy = profile },
+    .{ .start = 15, .goal = 83 },
+};
+try batch.run(io, 4, &map, &trips);
+for (0..batch.count()) |i| {
+    const result = try batch.get(i);
+    if (result.path) |path| followTrip(i, path.cells, path.cost);
+}
+```
+
+The batch returns a complete path or null for each input, in input order. `expanded` counts the cells visited by that search. Results borrow batch storage until the next run or deinitialization. The map and requests need to remain stable only while the call runs. Before following an old path after an edit, check `batch.revision == map.revision` against the same map.
+
+Each active lane keeps its own search arrays and a contiguous list of path cells. The caller allocates this memory so you can use a single-threaded allocator. Worker calls to `findBounded` cannot grow their buffers. When a large frontier or detour exceeds a capacity estimate, the caller retries that request with normal growth after all workers have joined. Inspect `batch.retries` to see how often that happened. Further runs reuse the larger buffers. A failed run exposes no partial results.
+
+Worker count is capped at the number of requests. Each active lane needs one 16-byte node per map cell, plus the search frontier and stored paths. At the largest map size the node array alone takes 16 MiB per lane. `batch.retainedBytes()` reports dynamic array capacities including lanes that are currently idle. The batch keeps allocations from previous runs until deinitialized. Limit workers on large maps or keep issuing serial searches if memory is tight. With a custom scheduler, use `Search.reserve(cell_count, heap_entries, path_cells)` before `findBounded`. Handle `error.OutOfMemory` by retrying with larger scratch or calling `findWith` on the writer.
+
+Run `zig build bench-batch -Doptimize=ReleaseFast` for a fixed set of independent requests and mixed profiles. The [benchmark](../bench/batch.zig) also verifies the ordered cells, costs and expansions against serial searches.
 
 ## Shared destinations
 

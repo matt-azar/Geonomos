@@ -5,26 +5,55 @@ pub fn chunks(rows: usize) usize {
     return rows / chunk_size + @as(usize, @intFromBool(rows % chunk_size != 0));
 }
 
+pub fn laneCount(workers: usize, items: usize) !usize {
+    if (workers == 0 or workers > 64) return error.InvalidWorkerCount;
+    return @min(workers, items);
+}
+
+/// Run once per nonempty logical lane, with its index and the total count.
+/// A lane can reuse private scratch for items i, i + count, i + 2*count ...
+/// A lane is a partition of the input, independent of OS thread identity.
+pub fn lanes(io: std.Io, workers: usize, items: usize, context: anytype, comptime body: fn (@TypeOf(context), usize, usize) void) !void {
+    const count = try laneCount(workers, items);
+    if (count == 0) return;
+    var group: std.Io.Group = .init;
+    for (1..count) |lane| group.async(io, body, .{ context, lane, count });
+    body(context, 0, count);
+    try group.await(io);
+}
+
 /// Each callback owns [first,end) and output slot 'chunk'. Read shared inputs
 /// from a snapshot. Merge outputs by chunk number after this call returns.
 /// Passing one worker always runs inline. The runtime may use fewer helpers.
 pub fn each(io: std.Io, workers: usize, rows: usize, context: anytype, comptime body: fn (@TypeOf(context), usize, usize, usize) void) !void {
-    if (workers == 0 or workers > 64) return error.InvalidWorkerCount;
-    if (rows == 0) return;
-    const lanes = @min(workers, chunks(rows));
     const Lane = struct {
-        fn run(ctx: @TypeOf(context), count: usize, first_chunk: usize, stride: usize) void {
+        ctx: @TypeOf(context),
+        count: usize,
+        fn run(self: *const @This(), first_chunk: usize, stride: usize) void {
             var chunk = first_chunk;
-            while (chunk < chunks(count)) : (chunk += stride) {
+            while (chunk < chunks(self.count)) : (chunk += stride) {
                 const first = chunk * chunk_size;
-                body(ctx, chunk, first, @min(first +| chunk_size, count));
+                body(self.ctx, chunk, first, @min(first +| chunk_size, self.count));
             }
         }
     };
-    var group: std.Io.Group = .init;
-    for (1..lanes) |lane| group.async(io, Lane.run, .{ context, rows, lane, lanes });
-    Lane.run(context, rows, 0, lanes);
-    try group.await(io);
+    const work: Lane = .{ .ctx = context, .count = rows };
+    try lanes(io, workers, chunks(rows), &work, Lane.run);
+}
+
+test "a lane has one scratch owner even if the runtime runs inline" {
+    const Scratch = struct {
+        counts: [6]usize = @splat(0),
+        fn run(self: *@This(), lane: usize, count: usize) void {
+            self.counts[lane] += count;
+        }
+    };
+    const t = std.testing;
+    var scratch: Scratch = .{};
+    try lanes(t.io, 4, 0, &scratch, Scratch.run);
+    try lanes(t.io, 6, 3, &scratch, Scratch.run);
+    try t.expectEqualSlices(usize, &.{ 3, 3, 3, 0, 0, 0 }, &scratch.counts);
+    try t.expectError(error.InvalidWorkerCount, lanes(t.io, 65, 0, &scratch, Scratch.run));
 }
 
 test "complete partial chunks once, with ordered outputs across worker counts" {
