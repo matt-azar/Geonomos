@@ -39,7 +39,7 @@ let w, orbit, renderer, camera, audio, stream;
 let tool = 0, origin = -1, inspected = -1, lastPreview = '';
 let pointer = null, undoButton, toastTimer, confirmAction, wasComplete;
 let changed = true, lost = false, live = false, sound = false;
-let lastSpeed = 1, nextBird = 0;
+let nextBird = 0;
 const slot = 'geonomos.alder-reach.1';
 const mobile = () => matchMedia('(max-width:615px)').matches;
 const modal = () => !!document.querySelector('dialog[open]');

@@ -56,6 +56,11 @@ async function desktop(browser) {
         return w.ticks() - start;
     }), 0, 'An early animation callback must not create elapsed time');
     const funds = (await data())[0];
+    await tool(4);
+    await cell(23,20);
+    await p.locator('#tools .undo').click();
+    assert.deepEqual(await data(), [funds,2,0]);
+    await p.keyboard.press('Escape');
     await cell(25,12,1);
     assert.match(await p.locator('#place-name').textContent(), /Lookout/);
     await tool(3);
@@ -71,17 +76,70 @@ async function desktop(browser) {
     await tool(3);
     await cell(22,21);
     assert.deepEqual(await data(), [funds-110,3,2]);
+    // Advance on the simulation thread while paused, keeping this fixture
+    // long enough to exercise skipping on fast and slow renderers alike.
+    await p.evaluate(() => {
+        for (let i = 0; i < 900; ++i) if (w.step() !== 0) throw Error(errorName());
+        refresh();
+    });
+    const expanded = await data();
     const full = await checksum();
     await click('menu');
-    await click('save');
-    await p.locator('#tools .undo').click();
+    const recording = p.waitForEvent('download');
+    await click('record');
+    const replay = await recording;
+    assert.match(replay.suggestedFilename(), /^alder-reach-\d+\.geor$/);
+    const replayChunks = [];
+    for await (const chunk of await replay.createReadStream()) replayChunks.push(chunk);
+    const log = Buffer.concat(replayChunks);
+    assert.equal(log.toString('ascii',4,8), 'ARPL');
+    const watch = async buffer => {
+        await click('menu');
+        await p.locator('#file').setInputFiles({name:'walk.geor',mimeType:'application/octet-stream',buffer});
+    };
+    await click('menu');
+    await click('reset');
+    await click('accept');
+    await p.keyboard.press('Space');
+    const empty = await checksum();
+    const corrupt = Buffer.from(log);
+    corrupt[40] ^= 1;
+    await watch(corrupt);
+    await p.locator('#toast').filter({hasText:'intact'}).waitFor();
+    assert.deepEqual(await checksum(), empty);
+    await watch(log);
+    await p.locator('#skip').waitFor();
+    await p.waitForFunction(() => w.undos() === 2);
+    await p.keyboard.press('Space');
+    await p.keyboard.press('Digit2');
     await p.keyboard.press('Control+z');
-    assert.deepEqual(await data(), [funds,2,0]);
+    assert.deepEqual(await p.evaluate(() => [w.time_scale(),tool,w.undos()]), [0,0,2]);
+    assert.ok(await p.locator('#tools').isHidden());
+    await click('leave-replay');
+    assert.deepEqual(await checksum(), empty);
+    await watch(log);
+    await click('skip');
+    await p.locator('#adopt').waitFor();
+    assert.match(await p.locator('#replay-state').textContent(), /verified/);
+    await click('adopt');
+    await click('cancel');
+    assert.equal(await p.evaluate(() => w.replay_status()), 2);
+    await click('adopt');
+    await click('accept');
+    assert.deepEqual(await checksum(), full);
+    assert.deepEqual(await data(), expanded);
+    console.log('Replay download, import, cancellation, skip and verified continuation passed.');
+    await click('menu');
+    await click('save');
+    await click('menu');
+    await click('reset');
+    await click('accept');
+    assert.deepEqual((await data()).slice(1), [2,0]);
     await click('menu');
     await click('reload');
     await click('accept');
     assert.deepEqual(await checksum(), full);
-    assert.deepEqual(await data(), [funds-110,3,0]);
+    assert.deepEqual(await data(), [expanded[0],3,0]);
 
     await click('menu');
     const file = p.waitForEvent('download');
@@ -148,19 +206,29 @@ async function desktop(browser) {
 async function layout(p) {
     await p.locator('#menu').click();
     for (const [width,height] of [
-        [320,568],[360,780],[390,844],[615,812],[616,375],[689,380],[700,380],
-        [790,600],[791,375],[812,375],[940,740],[1010,720],[1011,768],[1181,800],[1440,900],
+        [320,568],[360,780],[390,844],[450,800],[615,812],[616,375],[689,380],[700,380],[716,380],
+        [790,600],[791,375],[812,375],[921,674],[940,740],[1010,720],[1011,768],[1181,800],[1301,800],[1440,900],
     ]) {
         await p.setViewportSize({width,height});
         const issues = await p.evaluate(() => {
             const problems = [];
-            const boxes = ['.brand','#ledger','.right','.goals','#tools','.view-tools'].map(s => [s,document.querySelector(s).getBoundingClientRect()]);
-            for (const [s,a] of boxes) {
-                if (a.left < 0 || a.right > innerWidth || a.top < 0 || a.bottom > innerHeight) problems.push(s + ' outside viewport');
-                for (const [t,b] of boxes) {
-                    if (s<t && a.left<b.right && a.right>b.left && a.top<b.bottom && a.bottom>b.top) problems.push(s + ' overlaps ' + t);
+            refresh();
+            for (const n of [0,99999,4294967295]) {
+                if (n) {
+                    total('cash', n, '$');
+                    total('sightings', n);
+                    total('day', n, 'Day ');
+                    text('guests', 36);
+                }
+                const boxes = ['.brand','#ledger','.right','.goals','#tools','.view-tools'].map(s => [s,document.querySelector(s).getBoundingClientRect()]);
+                for (const [s,a] of boxes) {
+                    if (a.left < 0 || a.right > innerWidth || a.top < 0 || a.bottom > innerHeight) problems.push(n + ' ' + s + ' outside viewport');
+                    for (const [t,b] of boxes) {
+                        if (s<t && a.left<b.right && a.right>b.left && a.top<b.bottom && a.bottom>b.top) problems.push(n + ' ' + s + ' overlaps ' + t);
+                    }
                 }
             }
+            refresh();
             for (const s of ['h1','.brand span','.goal-title','#tools button']) {
                 for (const e of document.querySelectorAll(s)) {
                     const a=e.getBoundingClientRect(), b=e.parentNode.getBoundingClientRect();
@@ -171,7 +239,7 @@ async function layout(p) {
         });
         assert.deepEqual(issues, [], width + 'px layout ' + issues.join(', '));
     }
-    console.log('Checked 15 desktop, tablet and phone layouts.');
+    console.log('Checked 19 desktop, tablet and phone layouts with early and late game totals.');
 }
 
 async function phone(browser) {

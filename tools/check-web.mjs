@@ -2,19 +2,19 @@
 import assert from 'node:assert/strict';
 import {readFileSync, writeFileSync} from 'node:fs';
 
-const [wasm, nativePart, nativeFull, output] = process.argv.slice(2);
+const [wasm, nativePart, nativeFull, output, nativeReplay, outputReplay] = process.argv.slice(2);
 const {instance, module} = await WebAssembly.instantiate(readFileSync(wasm), {});
 assert.deepEqual(WebAssembly.Module.imports(module), []);
 const w = instance.exports;
 const cell = (x, z) => z * w.map_width() + x;
-function bytes() {
-    const n = w.checkpoint();
+function bytes(replay = false) {
+    const n = replay ? w.recording_file() : w.checkpoint();
     assert.ok(n > 0 && n <= w.io_capacity());
     return Buffer.from(new Uint8Array(w.memory.buffer, w.io_buffer(), n));
 }
-function restore(data) {
+function restore(data, replay = false) {
     new Uint8Array(w.memory.buffer, w.io_buffer(), data.length).set(data);
-    return w.restore(data.length);
+    return replay ? w.open_replay(data.length) : w.restore(data.length);
 }
 function errorName() {
     const text = new Uint8Array(w.memory.buffer, w.message(), 128);
@@ -91,3 +91,69 @@ for (let i = 0; i < lists.length; i += 5) {
 assert.ok(hidden > 0);
 assert.deepEqual(bytes(), state);
 console.log('Native and WebAssembly snapshots match at ticks 311 and 900.');
+
+assert.equal(w.start(), 0);
+assert.equal(w.edit(...lookout, 1), -1);
+assert.equal(w.edit(...trail, 0), 15);
+assert.equal(w.edit(...trail, 1), 15);
+assert.equal(w.edit(...lookout, 1), 95);
+for (let i = 0; i < 900; ++i) assert.equal(w.step(), 0);
+const replay = bytes(true);
+if (nativeReplay) assert.deepEqual(replay, readFileSync(nativeReplay));
+assert.equal(w.start(), 0);
+assert.equal(w.speed(2), 0);
+assert.equal(w.advance(135000000), 0);
+assert.equal(w.speed(0), 0);
+const original = bytes();
+const corrupt = Buffer.from(replay);
+corrupt[80] ^= 1;
+assert.equal(restore(corrupt, true), -1);
+assert.equal(w.replay_status(), 0);
+assert.deepEqual(bytes(), original);
+assert.equal(restore(replay, true), 0);
+assert.equal(w.replay_status(), 1);
+assert.equal(w.replay_progress(), 0);
+assert.equal(w.edit(...lookout, 1), -1);
+assert.equal(w.undo(), -1);
+assert.equal(w.start(), -1);
+assert.equal(restore(original), -1);
+assert.equal(w.checkpoint(), -1);
+assert.equal(w.recording_file(), -1);
+assert.equal(w.close_replay(1), -1);
+assert.equal(w.speed(4), 0);
+assert.equal(w.advance(1_000_000_000), 0);
+assert.equal(w.ticks(), 60);
+assert.equal(w.close_replay(0), 0);
+assert.deepEqual(bytes(), original);
+assert.equal(w.resume_clock(), 0);
+assert.equal(w.time_scale(), 2);
+assert.equal(restore(nativeReplay ? readFileSync(nativeReplay) : replay, true), 0);
+assert.equal(w.fast_forward(), 0);
+assert.equal(w.replay_status(), 1);
+assert.equal(w.fast_forward(), 0);
+assert.equal(w.replay_status(), 2);
+assert.equal(w.replay_progress(), 1);
+assert.equal(w.time_scale(), 0);
+assert.deepEqual(bytes(), state);
+assert.equal(w.close_replay(1), 0);
+assert.equal(w.undos(), 2);
+assert.deepEqual(bytes(true), replay);
+assert.deepEqual(bytes(), state);
+
+// Send a distinct recording back to the native CLI, including same-tick
+// undo and a final command after the last simulated tick.
+assert.equal(w.start(), 0);
+assert.equal(w.edit(...trail, 1), 15);
+assert.equal(w.undo(), 15);
+for (let i = 0; i < 320; ++i) assert.equal(w.step(), 0);
+assert.equal(w.edit(...trail, 1), 15);
+assert.equal(w.edit(...lookout, 1), 95);
+assert.equal(w.speed(4), 0);
+assert.equal(w.advance(456_789_123), 0);
+assert.equal(w.speed(0), 0);
+assert.equal(w.edit(4, cell(23, 20), cell(23, 20), 1), 8);
+if (outputReplay) {
+    writeFileSync(outputReplay, bytes(true));
+    writeFileSync(outputReplay + '.geo', bytes());
+}
+console.log('Replay files, cancellation, bounded playback and verified continuation passed.');

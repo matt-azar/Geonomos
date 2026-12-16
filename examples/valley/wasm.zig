@@ -5,11 +5,13 @@ const geo = @import("geonomos");
 const land = @import("land.zig");
 const editor = @import("editor.zig");
 const reserve = @import("reserve.zig");
+const recording = @import("recording.zig");
 
 const a = std.heap.wasm_allocator;
-var instance: ?reserve.Game = null;
+var instance: ?recording.Session = null;
+var playback: ?recording.Player = null;
 var last_error: [:0]const u8 = "";
-var transfer: [reserve.limits.bytes]u8 = undefined;
+var transfer: [recording.limits.bytes]u8 = undefined;
 var revision: u32 = 0;
 var camera: geo.geometry.Camera = undefined;
 var has_view = false;
@@ -19,7 +21,8 @@ fn fail(e: anyerror) i32 {
     return -1;
 }
 fn game() *reserve.Game {
-    return &instance.?;
+    if (playback) |*p| return &p.game;
+    return &instance.?.game;
 }
 
 export fn message() [*:0]const u8 {
@@ -32,7 +35,7 @@ export fn io_capacity() u32 {
     return transfer.len;
 }
 
-fn replace(next: reserve.Game) i32 {
+fn replace(next: recording.Session) i32 {
     if (instance) |*current| current.deinit();
     instance = next;
     selection = null;
@@ -41,15 +44,20 @@ fn replace(next: reserve.Game) i32 {
 }
 
 export fn start() i32 {
-    return replace(reserve.Game.init(a) catch |e| return fail(e));
+    if (playback != null) return fail(error.InReplay);
+    const g = reserve.Game.init(a) catch |e| return fail(e);
+    return replace(recording.Session.start(a, g) catch |e| return fail(e));
 }
 
 export fn restore(len: u32) i32 {
-    if (len > transfer.len) return fail(error.TooLarge);
-    return replace(reserve.Game.load(a, transfer[0..len]) catch |e| return fail(e));
+    if (playback != null) return fail(error.InReplay);
+    if (len > reserve.limits.bytes) return fail(error.TooLarge);
+    const g = reserve.Game.load(a, transfer[0..len]) catch |e| return fail(e);
+    return replace(recording.Session.start(a, g) catch |e| return fail(e));
 }
 
 export fn checkpoint() i32 {
+    if (playback != null and !playback.?.done) return fail(error.UnverifiedReplay);
     if (instance == null) return fail(error.NotStarted);
     const data = game().save(a) catch |e| return fail(e);
     defer a.free(data);
@@ -59,18 +67,26 @@ export fn checkpoint() i32 {
 
 export fn step() i32 {
     if (instance == null) return fail(error.NotStarted);
+    if (playback != null) return play(1);
     game().step() catch |e| return fail(e);
     return 0;
 }
 
 export fn advance(ns: u32) i32 {
     if (instance == null) return fail(error.NotStarted);
+    if (playback) |*p| {
+        const c = &p.game.world.clock;
+        if (p.done or c.paused) return 0;
+        c.accumulate(ns) catch |e| return fail(e);
+        return play(@min(120, c.pending));
+    }
     game().update(ns) catch |e| return fail(e);
     return 0;
 }
 
 export fn speed(factor: u32) i32 {
     if (instance == null) return fail(error.NotStarted);
+    if (playback != null and playback.?.done) return fail(error.InReplay);
     if (factor > 4) return fail(error.InvalidSpeed);
     const clock = &game().world.clock;
     clock.paused = factor == 0;
@@ -78,15 +94,23 @@ export fn speed(factor: u32) i32 {
     return 0;
 }
 
+export fn resume_clock() i32 {
+    if (instance == null) return fail(error.NotStarted);
+    if (playback != null and playback.?.done) return fail(error.InReplay);
+    game().world.clock.paused = false;
+    return 0;
+}
+
 export fn edit(tool: u32, start_cell: u32, end_cell: u32, commit: u32) i32 {
     if (instance == null) return fail(error.NotStarted);
+    if (playback != null) return fail(error.InReplay);
     if (tool > 255 or commit > 1) return fail(error.InvalidCommand);
     const cmd = editor.Command{
         .tool = std.enums.fromInt(editor.Tool, @as(u8, @intCast(tool))) orelse return fail(error.InvalidCommand),
         .start = start_cell,
         .end = end_cell,
     };
-    const price = game().build(cmd, commit != 0) catch |e| return fail(e);
+    const price = instance.?.build(cmd, commit != 0) catch |e| return fail(e);
     revision +%= commit;
     if (commit != 0) selection = null;
     return @intCast(price);
@@ -94,7 +118,8 @@ export fn edit(tool: u32, start_cell: u32, end_cell: u32, commit: u32) i32 {
 
 export fn undo() i32 {
     if (instance == null) return fail(error.NotStarted);
-    const price = game().undo() catch |e| return fail(e);
+    if (playback != null) return fail(error.InReplay);
+    const price = instance.?.undo() catch |e| return fail(e);
     selection = null;
     revision +%= 1;
     return @intCast(price);
@@ -128,6 +153,7 @@ export fn ticks() f64 {
     return @floatFromInt(game().world.clock.tick);
 }
 export fn time_scale() f32 {
+    if (playback != null and playback.?.done) return 0;
     const c = game().world.clock;
     return if (c.paused) 0 else @as(f32, @floatFromInt(c.speed_milli)) / 1000;
 }
@@ -307,4 +333,66 @@ export fn cull() ?[*]const Upload {
 
 export fn static_count() usize {
     return Kind.dynamic;
+}
+
+export fn recording_file() i32 {
+    if (playback != null or instance == null) return fail(error.Unavailable);
+    const bytes = instance.?.exportLog(a) catch |e| return fail(e);
+    defer a.free(bytes);
+    @memcpy(transfer[0..bytes.len], bytes);
+    return @intCast(bytes.len);
+}
+
+export fn open_replay(len: u32) i32 {
+    if (instance == null or playback != null) return fail(error.Unavailable);
+    if (len > transfer.len) return fail(error.TooLarge);
+    playback = recording.Player.init(a, transfer[0..len]) catch |e| return fail(e);
+    selection = null;
+    revision +%= 1;
+    return play(0);
+}
+
+export fn replay_status() u32 {
+    if (playback) |*p| return if (p.done) 2 else 1;
+    return 0;
+}
+
+export fn replay_progress() f32 {
+    const p = if (playback) |*value| value else return 0;
+    if (p.done) return 1;
+    const start_tick = p.recording.log.start;
+    const elapsed: f32 = @floatFromInt(p.game.world.clock.tick - start_tick);
+    const span: f32 = @floatFromInt(@max(1, p.recording.end.clock.tick - start_tick));
+    return elapsed / span;
+}
+
+fn play(ticks_to_play: u64) i32 {
+    const p = &playback.?;
+    const before = p.cursor.index;
+    p.advance(ticks_to_play, 32) catch |e| {
+        _ = close_replay(0);
+        return fail(e);
+    };
+    if (p.cursor.index != before) revision +%= 1;
+    return 0;
+}
+
+// Bound both ticks and commands. The host may call again on the next frame.
+export fn fast_forward() i32 {
+    if (playback == null) return fail(error.Unavailable);
+    return play(600);
+}
+
+export fn close_replay(adopt: u32) i32 {
+    const p = if (playback) |*value| value else return fail(error.Unavailable);
+    if (adopt == 1) {
+        if (!p.done) return fail(error.UnverifiedReplay);
+        _ = replace(p.take());
+    } else if (adopt == 0) {
+        p.deinit();
+        revision +%= 1;
+        selection = null;
+    } else return fail(error.InvalidCommand);
+    playback = null;
+    return 0;
 }

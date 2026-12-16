@@ -1,25 +1,43 @@
-
+let skipping = false;
+const compact = new Intl.NumberFormat('en-US', {notation:'compact', maximumSignificantDigits:3});
+function total(id, value, prefix = '') {
+    const full = prefix + value.toLocaleString('en-US');
+    const field = el(id);
+    text(id, value > 99999 ? prefix + compact.format(value) : full);
+    if (field.title !== full) field.title = full;
+}
 function refresh() {
+    const replay = w.replay_status();
+    el('tools').hidden = !!replay;
+    el('menu').disabled = !!replay;
+    el('replay').hidden = !replay;
+    if (replay) {
+        el('progress').value = w.replay_progress();
+        el('adopt').hidden = replay !== 2;
+        el('skip').hidden = replay === 2;
+        el('skip').disabled = skipping;
+        text('replay-state', replay === 2 ? 'Replay verified' : skipping ? 'Checking replay…' : 'Watching replay');
+    }
     const towers = w.lookouts(), seen = w.sightings() >>> 0;
-    text('cash', dollars(w.funds()));
+    total('cash', w.funds() >>> 0, '$');
     text('guests', w.guests());
-    text('sightings', seen);
-    text('day', 'Day ' + (1 + Math.floor(w.ticks() / 1800)));
+    total('sightings', seen);
+    total('day', 1 + Math.floor(w.ticks() / 1800), 'Day ');
     text('lookouts', towers + ' / 3');
     text('score', Math.min(seen, 25) + ' / 25');
     el('tower-goal').classList.toggle('done', towers >= 3);
     el('deer-goal').classList.toggle('done', seen >= 25);
     const complete = towers >= 3 && seen >= 25;
     text('goal-title', complete ? 'Goals met' : 'Reserve goals');
-    if (complete && wasComplete === false) {
+    if (!replay && complete && wasComplete === false) {
         toast('Both goals met! Keep building your reserve.');
         if (sound) [523,659,784,1046].forEach((frequency,i) => audio.play({frequency, delay:i*.11, duration:.48}));
     }
     wasComplete = complete;
     undoButton.disabled = !w.undos();
     const factor = w.time_scale();
-    if (factor) lastSpeed = factor;
     for (const b of document.querySelectorAll('[data-speed]')) {
+        b.disabled = replay === 2 || skipping;
         const selected = String(+b.dataset.speed === factor);
         if (b.getAttribute('aria-pressed') !== selected) b.setAttribute('aria-pressed', selected);
     }
@@ -33,11 +51,12 @@ function refresh() {
     details();
 }
 function setSpeed(factor) {
-    if (w.speed(factor) < 0) toast(reason(), true);
+    if (skipping || w.replay_status() === 2) return;
+    if ((factor == null ? w.resume_clock() : w.speed(factor)) < 0) toast(reason(), true);
     refresh();
     changed = true;
 }
-function pause() { setSpeed(w.time_scale() ? 0 : lastSpeed); }
+function pause() { setSpeed(w.time_scale() ? 0 : null); }
 
 async function toggleSound() {
     try {
@@ -88,7 +107,7 @@ function show(id) {
     el(id).showModal();
 }
 function menu() {
-    text('report', w.visits() + ' completed visits  ·  ' + dollars(w.funds()) + ' available');
+    text('report', (w.visits() >>> 0) + ' completed visits  ·  ' + dollars(w.funds()) + ' available');
     try { el('reload').disabled = !localStorage.getItem(slot); }
     catch { el('reload').disabled = true; }
     show('options');
@@ -98,29 +117,37 @@ function ask(title, action) {
     text('question', title);
     show('confirm');
 }
-function snapshot() {
-    const size = w.checkpoint();
+function snapshot(replay = false) {
+    const size = replay ? w.recording_file() : w.checkpoint();
     if (size <= 0) throw Error('Save failed');
     return new Uint8Array(w.memory.buffer, w.io_buffer(), size).slice();
 }
-function restore(bytes) {
+function restore(bytes, replay = false) {
     if (bytes.length > w.io_capacity()) throw Error('File too large');
     new Uint8Array(w.memory.buffer, w.io_buffer(), bytes.length).set(bytes);
-    if (w.restore(bytes.length) < 0) throw Error('Invalid save');
+    if (replay) {
+        if (w.open_replay(bytes.length) < 0) throw Error('Invalid replay');
+    } else if (w.restore(bytes.length) < 0) throw Error('Invalid save');
     resetView();
-    toast('Reserve restored');
+    if (!replay) toast('Reserve restored');
 }
 function resetView() {
+    previous = undefined;
+    skipping = false;
     wasComplete = undefined;
-    lastSpeed = 1;
     choose(0);
     orbit.reset();
     refresh();
 }
-function saveFile() {
-    const url = URL.createObjectURL(new Blob([snapshot()], {type:'application/octet-stream'}));
+function exitReplay(adopt = false) {
+    if (w.close_replay(Number(adopt)) < 0) throw Error('Replay incomplete');
+    resetView();
+    toast(adopt ? 'Continuing from replay' : 'Returned to your reserve');
+}
+function saveFile(replay = false) {
+    const url = URL.createObjectURL(new Blob([snapshot(replay)], {type:'application/octet-stream'}));
     const link = document.createElement('a');
-    link.download = 'alder-reach-' + w.ticks() + '.geo';
+    link.download = 'alder-reach-' + w.ticks() + (replay ? '.geor' : '.geo');
     link.href = url;
     document.body.append(link);
     link.click();
@@ -149,6 +176,14 @@ function wireMenus() {
         el('options').close();
         try { saveFile(); } catch { toast('Could not download the save', true); }
     };
+    el('record').onclick = () => {
+        el('options').close();
+        try { saveFile(true); }
+        catch { toast('Replay unavailable. Download a save to keep this reserve.', true); }
+    };
+    el('leave-replay').onclick = () => exitReplay();
+    el('skip').onclick = () => { skipping = true; refresh(); };
+    el('adopt').onclick = () => ask('Continue from this replay?', () => exitReplay(true));
     el('save').onclick = () => {
         el('options').close();
         try {
@@ -167,26 +202,30 @@ function wireMenus() {
         try {
             if (file.size > w.io_capacity()) throw Error('File too large');
             const bytes = new Uint8Array(await file.arrayBuffer());
-            ask('Open this reserve?', () => restore(bytes));
+            if (/\.geor$/i.test(file.name) || new TextDecoder().decode(bytes.subarray(4,8)) === 'ARPL') {
+                el('options').close();
+                restore(bytes, true);
+            } else ask('Open this reserve?', () => restore(bytes));
         } catch {
             el('options').close();
-            toast('Could not read this save file', true);
+            toast('Could not open this file. Your current reserve is intact.', true);
         }
     };
 }
 
 function shortcuts(e) {
     if (!enabled() || e.altKey) return;
+    const replay = w.replay_status();
     if (e.metaKey || e.ctrlKey) {
-        if (e.code === 'KeyZ' && !e.shiftKey) { e.preventDefault(); undo(); }
-        if (e.code === 'KeyS') { e.preventDefault(); saveFile(); }
+        if (e.code === 'KeyZ' && !e.shiftKey) { e.preventDefault(); if (!replay) undo(); }
+        if (e.code === 'KeyS') { e.preventDefault(); if (!replay) saveFile(); }
         return;
     }
     if (e.repeat && e.code !== 'Equal' && e.code !== 'Minus') return;
-    if (/^Digit[1-8]$/.test(e.code)) return choose(Number(e.code.slice(-1)) - 1);
+    if (!replay && /^Digit[1-8]$/.test(e.code)) return choose(Number(e.code.slice(-1)) - 1);
     switch (e.code) {
         case 'Space': e.preventDefault(); pause(); break;
-        case 'Escape': choose(0); break;
+        case 'Escape': if (replay) exitReplay(); else choose(0); break;
         case 'Home': e.preventDefault(); orbit.reset(); break;
         case 'Equal': case 'NumpadAdd': orbit.zoom(.8); break;
         case 'Minus': case 'NumpadSubtract': orbit.zoom(1.25); break;
@@ -203,8 +242,21 @@ function draw(t) {
     orbit.tick(dt);
     const moved = orbit.dirty;
     syncCamera();
-    const active = w.time_scale() !== 0;
-    if (active && w.advance(Math.round(dt * 1e9)) < 0) throw Error(errorName());
+    const active = skipping || w.time_scale() !== 0;
+    if (active) {
+        const watching = w.replay_status() === 1;
+        const result = skipping ? w.fast_forward() : w.advance(Math.round(dt * 1e9));
+        if (result < 0) {
+            if (!watching || w.replay_status()) throw Error(errorName());
+            resetView();
+            toast('Replay did not match. Returned to your reserve.', true);
+            return;
+        }
+        if (watching && w.replay_status() === 2) {
+            skipping = false;
+            refresh();
+        }
+    }
     const update = t - lastRefresh >= 190;
     if (tool && pointer && (moved || update && active)) hover(pointer.x, pointer.y, update);
     if (update) {

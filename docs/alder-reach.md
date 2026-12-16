@@ -33,11 +33,26 @@ cmp full.geo resumed.geo
 
 Use `--ticks 0` to inspect a file without advancing it. Checkpoints include the terrain, buildings, funds, visitor trips, deer, next arrival, simulation time and random seed. Each host rebuilds routes and its wildlife index on load. Undo history is local to a session.
 
+## Replay a session
+
+```sh
+zig build valley -- --expand --ticks 900 --record walk.geor --save full.geo
+zig build valley -- --replay walk.geor --save verified.geo
+cmp full.geo verified.geo
+```
+
+Open `walk.geor` from **Open save or replay** in the browser. Adjust the speed, move the camera, inspect cells or skip ahead. **Return** or Escape restores your original reserve. Only a verified ending enables **Continue here**. Confirming replaces your reserve with the replay result, including up to 24 undoable edits. You can keep recording from that point. A failed check discards the preview.
+
+Use **Download replay** to export a browser session for the same CLI check. Pass `--ticks 900` alongside `--replay` to simulate another minute after verification. A `.geo` checkpoint begins a new recording when loaded. A `.geor` recording includes the entire starting checkpoint, accepted edits and undos, their timing in simulation ticks and the final clock. It omits camera movement, sounds and previews. It requires compatible simulation rules. An older build can disagree even if it understands the file.
+
+The example limits each recording to 1 MiB, 32,000 inputs and 24 hours of simulated time. If a recording exceeds a limit, use **Download save** to preserve your progress. Playback checks detect differences between runs. They do not authenticate a player or score.
+
 ## How the example fits together
 
 - [land.zig](../examples/valley/land.zig) generates 40 × 32 cells with shared corner heights. The river is defined by a table of bends and a shore profile.
 - [reserve.zig](../examples/valley/reserve.zig) owns the world. Every tick it admits guests, moves deer, builds a spatial snapshot, resolves visits and then removes departures. Stable handles keep random decisions independent of storage order.
 - [paths.zig](../examples/valley/paths.zig) holds one reverse search per destination. Guests on the same trip share all route work. The travellers on a segment finish that step before choosing the next one.
+- [recording.zig](../examples/valley/recording.zig) uses the [replay API](simulation.md#recorded-input) to verify each edit and the final state in a separate world. The browser advances that world in bounded batches so the viewer can exit at any time.
 - [editor.zig](../examples/valley/editor.zig) calculates a price from unique changes. A draft goes into a private copy of the map. A second navigation cache checks lookout access and active journeys. A successful commit swaps caches, replaces the map and records the edit. A rejected edit changes none of the live data. The last 24 edits can be undone, with the same validation against current occupants.
 
 Copying the map is inexpensive here. Large worlds can use the [editing APIs](world.md) with dirty rectangles or independently staged chunks.
@@ -47,12 +62,14 @@ Copying the map is inexpensive here. Large worlds can use the [editing APIs](wor
 `zig build wasm` writes a freestanding WebAssembly module to `zig-out/web/valley.wasm`. It has no imports. After generating the files above, use Node.js 20 or newer for a cross-host check.
 
 ```sh
-node tools/check-web.mjs zig-out/web/valley.wasm partial.geo full.geo web.geo
+node tools/check-web.mjs zig-out/web/valley.wasm partial.geo full.geo web.geo walk.geor web.geor
 zig build valley -- --load web.geo --ticks 589 --save native.geo
 cmp native.geo full.geo
+zig build valley -- --replay web.geor --save from-web.geo
+cmp web.geor.geo from-web.geo
 ```
 
-The script builds the expansion through the host interface, checks a preview and a failed edit, compares the first 311 ticks, rejects a damaged checkpoint and then loads the native save. At tick 900 it compares every byte again. The last two commands check resuming in the opposite direction. This verifies simulation state. Rasterization and wall-clock input timing can vary between machines.
+The script builds the expansion through the host interface, checks a preview and a failed edit, compares the first 311 ticks, rejects a damaged checkpoint and then loads the native save. At tick 900 it compares every byte again. It checks a native replay and exports a different one including undo, a speed change and a paused edit. The final commands resume and replay those files on the native host. This verifies simulation state. Rasterization and wall-clock input timing can vary between machines.
 
 ## Play the 3D version
 
@@ -76,7 +93,7 @@ Try building the expansion above. Select **Trail** and drag south from the exist
 
 The normal pace is 15 ticks per second, with 1,800 ticks per displayed day. The menu and hidden tabs freeze the host clock. The browser accepts up to one second of elapsed time per frame to avoid unbounded catch-up after a stall. A pause and speed setting are stored in the checkpoint. The CLI advances an explicit number of ticks even if the browser was paused.
 
-Quick save uses a single local browser slot. Browsers can restrict storage on local files. Use **Download save** to keep an independent copy, transfer to another browser or run `zig build valley -- --load alder-reach-900.geo --ticks 900` with your actual filename. **Open save file** also accepts CLI checkpoints. Audio is opt-in. No personal data or saves leave the device.
+Quick save uses a single local browser slot. Browsers can restrict storage on local files. Use **Download save** to keep an independent copy, transfer to another browser or run `zig build valley -- --load alder-reach-900.geo --ticks 900` with your actual filename. **Open save or replay** also accepts CLI checkpoints. Audio is opt-in. No personal data or saves leave the device.
 
 ### Browser checks
 

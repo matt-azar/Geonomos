@@ -57,3 +57,27 @@ The 20-byte header contains the four bytes `GEO1`, the application's four-byte n
 The payload stores clock, seed, state, slot/row/event counts, free-list head, next serial, slots, dense rows and events in serial order. It uses little-endian values and struct declaration order without native padding. Use fixed-width whole-byte integers, enums with an explicit whole-byte tag, booleans, f32/f64, optionals, regular arrays and structs of these. Store a count and bounded values or use the lower-level encoder/decoder for variable-length data. Keep pointers, host resources, render data and search caches outside saved state.
 
 Change the application schema version whenever the wire layout or interpretation changes. Old versions are rejected unless the application explicitly loads them using its older types and translates the result. These development formats have no promised compatibility with future Geonomos versions or other games.
+
+## Recorded input
+
+Use `geo.replay.Log(Action, schema)` for a deterministic stream of decisions. Pick a replay schema distinct from the checkpoint. An action uses the same portable types as a save. The log owns a copy of the initial checkpoint and its ordered entries. The snapshot layer also exposes `writeBytes` and `readBytes(limit)` for length-prefixed sections. Decoded sections borrow the input buffer.
+
+```zig
+const Edit = struct { cell: u32, weight: u16 };
+const Session = geo.replay.Log(Edit, .{ .name = "EDIT".*, .version = 1 });
+var log = try Session.init(allocator, world.clock.tick, initial_bytes, .{});
+defer log.deinit();
+// Apply the edit before recording its expected result.
+try log.append(world.clock.tick, edit, geo.replay.fingerprint(after_edit_bytes));
+const file = try log.save(allocator, .{
+    .clock = world.clock,
+    .expected = geo.replay.fingerprint(final_bytes),
+});
+defer allocator.free(file);
+```
+
+1. Choose a checkpoint that contains everything needed to reproduce the first command. Record accepted external inputs in order, including undo. Scheduled internal events already follow from the simulation.
+2. Use a canonical state for intermediate fingerprints. [Alder Reach](../examples/valley/recording.zig) normalizes the clock to the current tick and frequency so a viewer can vary frame rate and speed. Its terminal fingerprint includes every clock field.
+3. Load with `Session.load(allocator, file, limits)`. Deinitialize the returned `loaded.log` when done. Validate the embedded checkpoint, tick, actions and final clock using the application's own invariants. The log bounds encoded bytes, checkpoint bytes, command count, decoded entry storage and simulated duration independently.
+4. Create `var cursor = loaded.log.cursor()` and leave the log unchanged while the cursor borrows it. Drain `while (try cursor.next(tick)) |entry| { ... }` before advancing each tick. Apply and compare each result. Include the starting and terminal ticks. The cursor reports skipped commands.
+5. At the end, call `try cursor.finish()`, restore the recorded clock and compare the complete state with `loaded.end.expected`. Keep the original session alive until the new one passes. XXH64 detects divergence and CRC-32 detects file damage. Neither provides authentication.

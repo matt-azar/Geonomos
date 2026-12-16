@@ -57,6 +57,14 @@
   </section>
   <div id="hint" hidden></div>
   <nav class="panel" id="tools" aria-label="Construction tools"></nav>
+  <div class="panel" id="replay" hidden>
+    <div><strong id="replay-state" role="status">Watching replay</strong><progress id="progress" aria-label="Replay progress" max="1" value="0"></progress></div>
+    <div class="row">
+      <button id="leave-replay">Return</button>
+      <button id="skip" class="primary">Skip to end</button>
+      <button id="adopt" class="primary" hidden>Continue here</button>
+    </div>
+  </div>
 </div>
 <div id="price" hidden></div>
 <div id="toast" role="status" hidden></div>
@@ -68,12 +76,13 @@
     <button id="save"><svg><use href="#i-save"/></svg>Quick save</button>
     <button id="reload"><svg><use href="#i-load"/></svg>Restore quick save</button>
     <button id="export"><svg><use href="#i-download"/></svg>Download save</button>
-    <button id="import"><svg><use href="#i-load"/></svg>Open save file</button>
+    <button id="record"><svg><use href="#i-download"/></svg>Download replay</button>
+    <button id="import"><svg><use href="#i-load"/></svg>Open save or replay</button>
     <button id="reset"><svg><use href="#i-undo"/></svg>New reserve</button>
   </div>
   <small>Built with Geonomos · Sim time pauses in menus</small>
 </dialog>
-<input id="file" type="file" accept=".geo" hidden>
+<input id="file" type="file" accept=".geo,.geor" hidden>
 <dialog id="confirm">
   <div class="dialog-title"><h2 id="question"></h2></div>
   <p>Unsaved progress in this reserve will be lost.</p>
@@ -95,6 +104,7 @@
     <dt>Shortcuts</dt><dd>1–8 tools · Space pause · Home recenter · Ctrl Z undo · Esc cancel</dd>
   </dl>
   <p>Undo checks current visitors and refunds the construction cost. Save your reserve in the menu. A downloaded .geo file also works with the command line example.</p>
+  <p>Download a replay to keep the starting world and every accepted edit. Open a .geor file to watch, return to your own reserve or continue from a verified ending.</p>
   <button class="primary" id="resume">Return to reserve</button>
 </dialog>
 <div id="loading" role="status"><svg class="crest"><use href="#i-crest"/></svg><h2>Alder Reach</h2><p>Preparing the valley…</p></div>

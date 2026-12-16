@@ -16,6 +16,7 @@ pub const Clock = @import("clock.zig").Clock;
 pub const entity = @import("entity.zig");
 pub const events = @import("events.zig");
 pub const snapshot = @import("snapshot.zig");
+pub const replay = @import("replay.zig");
 pub const World = @import("world.zig").World;
 
 test {
@@ -23,6 +24,7 @@ test {
     _ = entity;
     _ = events;
     _ = snapshot;
+    _ = replay;
     _ = World;
     _ = rng;
     _ = storage;

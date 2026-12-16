@@ -82,6 +82,17 @@ pub const Encoder = struct {
         }
     }
 
+    /// A length-prefixed binary section. Reserve the prefix and payload
+    /// together so allocation failure never writes a partial section.
+    pub fn writeBytes(self: *Encoder, bytes: []const u8) EncodeError!void {
+        const n = self.buffer.items.len;
+        if (n < header_len) return error.EncoderFinished;
+        if (bytes.len > std.math.maxInt(u32) or self.limit - n < 4 or bytes.len > self.limit - n - 4) return error.TooLarge;
+        const section = try self.buffer.addManyAsSlice(self.allocator, bytes.len + 4);
+        std.mem.writeInt(u32, section[0..4], @intCast(bytes.len), .little);
+        @memcpy(section[4..], bytes);
+    }
+
     /// Transfers ownership of the complete file to the caller.
     pub fn finish(self: *Encoder) ![]u8 {
         const data = self.buffer.items;
@@ -158,6 +169,18 @@ pub const Decoder = struct {
         }
     }
 
+    /// Borrow a length-prefixed section without allocating. The returned
+    /// slice has the lifetime of the input file. Failure consumes no bytes.
+    pub fn readBytes(self: *Decoder, limit: usize) ![]const u8 {
+        if (self.rest.len < 4) return error.Truncated;
+        const size = std.mem.readInt(u32, self.rest[0..4], .little);
+        if (size > limit) return error.TooLarge;
+        const payload = self.rest[4..];
+        if (size > payload.len) return error.Truncated;
+        self.rest = payload[size..];
+        return payload[0..size];
+    }
+
     pub fn finish(self: Decoder) !void {
         if (self.rest.len != 0) return error.TrailingBytes;
     }
@@ -214,4 +237,22 @@ test "malformed primitive values fail safely" {
     try t.expectError(error.InvalidValue, decoder.read(bool));
     try t.expectError(error.InvalidValue, decoder.read(enum(u8) { one, two }));
     try t.expectError(error.Truncated, decoder.read([5]u8));
+}
+
+test "binary sections are bounded before consuming data or writing a length" {
+    const schema = Schema{ .name = "BLOB".*, .version = 1 };
+    var writer = try Encoder.init(t.allocator, schema, 31);
+    defer writer.deinit();
+    try t.expectError(error.TooLarge, writer.writeBytes("too much"));
+    try writer.writeBytes("abc");
+    try writer.writeBytes("");
+    try t.expectError(error.TooLarge, writer.writeBytes(""));
+    const data = try writer.finish();
+    defer t.allocator.free(data);
+    var reader = try Decoder.init(data, schema, 31);
+    try t.expectError(error.TooLarge, reader.readBytes(2));
+    try t.expectEqualStrings("abc", try reader.readBytes(3));
+    try t.expectEqual(0, (try reader.readBytes(0)).len);
+    try t.expectError(error.Truncated, reader.readBytes(0));
+    try reader.finish();
 }

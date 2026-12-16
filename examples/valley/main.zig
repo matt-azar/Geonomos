@@ -2,6 +2,8 @@
 const std = @import("std");
 const geo = @import("geonomos");
 const reserve = @import("reserve.zig");
+const recording = @import("recording.zig");
+const Session = recording.Session;
 const Game = reserve.Game;
 const land = @import("land.zig");
 const cell = land.cell;
@@ -9,13 +11,15 @@ const editor = @import("editor.zig");
 const t = std.testing;
 
 const usage =
-    \\zig build valley -- [--expand] [--ticks N] [--load FILE] [--save FILE]
+    \\zig build valley -- [--expand] [--ticks N] [--load FILE | --replay FILE] [--save FILE] [--record FILE]
     \\Run 900 ticks by default. --expand adds an eastern trail and a lookout.
     \\--ticks 0 only inspects or edits the starting state.
+    \\--replay verifies and stops at the recorded end unless extra ticks are requested.
+    \\--record exports a replay from the start of this session.
     \\
 ;
 
-fn expand(game: *Game) !void {
+fn expand(game: anytype) !void {
     _ = try game.build(.{ .tool = .trail, .start = cell(22, 17), .end = cell(22, 20) }, true);
     _ = try game.build(single(.lookout, cell(22, 21)), true);
 }
@@ -24,7 +28,9 @@ pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     var load: ?[]const u8 = null;
     var save: ?[]const u8 = null;
-    var ticks: u32 = 900;
+    var replay: ?[]const u8 = null;
+    var record: ?[]const u8 = null;
+    var ticks: ?u32 = null;
     var extend = false;
     var i: usize = 1;
     while (i < args.len) : (i += 1) {
@@ -43,17 +49,34 @@ pub fn main(init: std.process.Init) !void {
             load = v;
         } else if (std.mem.eql(u8, option, "--save")) {
             save = v;
+        } else if (std.mem.eql(u8, option, "--record")) {
+            record = v;
+        } else if (std.mem.eql(u8, option, "--replay")) {
+            replay = v;
         } else return error.UnknownOption;
     }
     const cwd = std.Io.Dir.cwd();
-    var game = if (load) |path| blk: {
+    if (load != null and replay != null) return error.InvalidArguments;
+    if (record != null and save != null and std.mem.eql(u8, record.?, save.?)) return error.InvalidArguments;
+    var session = if (replay) |path| blk: {
+        const data = try cwd.readFileAlloc(init.io, path, init.gpa, .limited(recording.limits.bytes + 1));
+        defer init.gpa.free(data);
+        break :blk try Session.replay(init.gpa, data);
+    } else if (load) |path| blk: {
         const bytes = try cwd.readFileAlloc(init.io, path, init.gpa, .limited(reserve.limits.bytes + 1));
         defer init.gpa.free(bytes);
-        break :blk try Game.load(init.gpa, bytes);
-    } else try Game.init(init.gpa);
-    defer game.deinit();
-    if (extend) try expand(&game);
-    for (0..ticks) |_| try game.step();
+        break :blk try Session.start(init.gpa, try Game.load(init.gpa, bytes));
+    } else try Session.start(init.gpa, try Game.init(init.gpa));
+    defer session.deinit();
+    const game = &session.game;
+    if (extend) try expand(&session);
+    const count: u32 = ticks orelse if (replay == null) @as(u32, 900) else 0;
+    for (0..count) |_| try game.step();
+    if (record) |path| {
+        const data = try session.exportLog(init.gpa);
+        defer init.gpa.free(data);
+        try geo.snapshot.replace(cwd, init.io, path, data);
+    }
     const bytes = try game.save(init.gpa);
     defer init.gpa.free(bytes);
     if (save) |path| try geo.snapshot.replace(cwd, init.io, path, bytes);
@@ -200,4 +223,72 @@ test "failed staging and restore release all allocations" {
 test {
     _ = @import("models.zig");
     _ = @import("display.zig");
+}
+
+test "replay reproduces ordered same-tick edits, undo and a paused final frame" {
+    const a = t.allocator;
+    var s = try Session.start(a, try Game.init(a));
+    defer s.deinit();
+    _ = try s.build(single(.tree, cell(23, 20)), false);
+    try t.expectError(error.NeedsTrail, s.build(single(.lookout, cell(22, 21)), true));
+    try t.expectEqual(0, s.log.?.entries.items.len);
+    try expand(&s);
+    try s.game.world.clock.setSpeed(4000);
+    try s.game.update(2_345_678_987);
+    const tick = s.game.world.clock.tick;
+    _ = try s.build(single(.tree, cell(23, 20)), true);
+    _ = try s.undo();
+    _ = try s.build(single(.bridge, cell(17, 18)), true);
+    s.game.world.clock.paused = true;
+    const log = try s.exportLog(a);
+    defer a.free(log);
+    var viewer = try recording.Player.init(a, log);
+    try viewer.advance(200, 1);
+    try t.expectEqual(0, viewer.game.world.clock.tick);
+    try t.expectEqual(1, viewer.cursor.index);
+    try viewer.advance(100, 1);
+    try t.expectEqual(100, viewer.game.world.clock.tick);
+    try viewer.advance(100, 2);
+    try t.expectEqual(tick, viewer.game.world.clock.tick);
+    try t.expect(!viewer.done);
+    try viewer.advance(0, 1);
+    try t.expect(viewer.done);
+    var replayed = viewer.take();
+    defer replayed.deinit();
+    const before = try s.game.save(a);
+    defer a.free(before);
+    const after = try replayed.game.save(a);
+    defer a.free(after);
+    try t.expectEqualSlices(u8, before, after);
+    try t.expectEqual(try s.undo(), try replayed.undo());
+    const continued = try replayed.exportLog(a);
+    defer a.free(continued);
+    var third = try Session.replay(a, continued);
+    defer third.deinit();
+    try t.expectEqualDeep(s.game.world.state, third.game.world.state);
+    try t.expectEqualDeep(s.game.world.clock, third.game.world.clock);
+}
+
+test "a validly encoded but divergent replay cannot replace an existing session" {
+    const a = t.allocator;
+    var s = try Session.start(a, try Game.init(a));
+    defer s.deinit();
+    try expand(&s);
+    const before = try s.game.save(a);
+    defer a.free(before);
+    s.log.?.entries.items[0].expected ^= 0x80;
+    const log = try s.exportLog(a);
+    defer a.free(log);
+    try t.expectError(error.ReplayDiverged, Session.replay(a, log));
+    const untouched = try s.game.save(a);
+    defer a.free(untouched);
+    try t.expectEqualSlices(u8, before, untouched);
+    s.log.?.entries.items[0].expected ^= 0x80;
+    const bad_end = try s.log.?.save(a, .{ .clock = s.game.world.clock, .expected = 0 });
+    defer a.free(bad_end);
+    try t.expectError(error.ReplayDiverged, Session.replay(a, bad_end));
+    s.log.?.limits.entries = 2;
+    _ = try s.build(single(.tree, cell(23, 20)), true);
+    try t.expectEqual(.tree, s.game.world.state.tiles[cell(23, 20)]);
+    try t.expectError(error.RecordingEnded, s.exportLog(a));
 }
