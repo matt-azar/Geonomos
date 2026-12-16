@@ -78,9 +78,13 @@ Run `zig build bench-dispatch -Doptimize=ReleaseFast`. The [fixture](../bench/di
 
 | Operation | Median ms |
 | --- | ---: |
-| Four workers, full A* paths and cost extraction | 56.95 |
-| Four workers, A* costs only | 55.29 |
-| One worker, rebuild 48 reverse fields and read costs | 78.28 |
-| Solve the assignment from existing costs | 0.011 |
+| Four workers, full A* paths and cost extraction | 54.32 |
+| Four workers, A* costs only | 53.59 |
+| One worker, rebuild 48 reverse fields and read costs | 70.04 |
+| Four workers, rebuild all 48 cached fields and read costs | 28.52 |
+| Reuse the existing fields and read all costs | 0.026 |
+| Solve the assignment from existing costs | 0.010 |
 
 The estimate for one [assignment](dispatch.md) averages 100 solves per sample. Computing the matrix dominated this workload. The cost-only batch retained 933,256 bytes across its internal arrays. Asking for full paths grew the same batch to 1,987,976 bytes. Both reuse the node and heap scratch. This excludes input requests and the caller's cost matrix. Skipping path storage made a larger difference to memory than to wall time.
+
+The [field cache](navigation.md#reuse-several-destination-fields) retained 8,106,752 bytes of steps and work queues, plus indexing storage. The rebuild row clears the keys while keeping those buffers. Reuse measures another round on an unchanged map and roster. It still groups all requests and looks up each cost. Moving origins can also reuse the fields. Map edits or new profiles can require rebuilding. Storage grows with map area and the number of distinct goals and policies, so the best choice depends on both memory and the frequency of edits.

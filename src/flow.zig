@@ -6,6 +6,8 @@ const route = @import("route.zig");
 const absent = std.math.maxInt(u64);
 const t = std.testing;
 
+pub const Cache = @import("field_cache.zig").Cache;
+
 pub const Step = struct {
     cost: u64 = absent,
     goal: u32 = 0,
@@ -42,11 +44,23 @@ pub const Field = struct {
         self.* = undefined;
     }
 
-    fn visit(self: *Field, cell: u32, option: Step) !void {
+    /// Reserve fixed storage on the caller before building on a worker.
+    pub fn reserve(self: *Field, cells: usize, frontier: usize) !void {
+        try self.steps.ensureTotalCapacityPrecise(self.allocator, cells);
+        try self.frontier.ensureTotalCapacityPrecise(self.allocator, frontier);
+    }
+
+    /// Dynamic storage for the steps and work queue, including spare capacity.
+    pub fn retainedBytes(self: *const Field) usize {
+        return self.steps.capacity * @sizeOf(Step) + self.frontier.capacity() * @sizeOf(Work);
+    }
+
+    fn visit(self: *Field, cell: u32, option: Step, comptime bounded: bool) !void {
         const old = self.steps.items[cell];
         if (!option.better(old)) return;
         self.steps.items[cell] = option;
         if (option.cost != old.cost or option.goal != old.goal) {
+            if (bounded and self.frontier.count() == self.frontier.capacity()) return error.OutOfMemory;
             try self.frontier.push(self.allocator, .{ .cost = option.cost, .goal = option.goal, .cell = cell });
         }
     }
@@ -54,17 +68,28 @@ pub const Field = struct {
     /// The map must stay alive at a stable address. Mutations invalidate the
     /// field. A failed rebuild leaves the field unavailable until rebuilt.
     pub fn rebuild(self: *Field, map: *const network.Map, goals: []const u32, policy: network.Policy) !void {
+        return self.compute(map, goals, policy, false);
+    }
+
+    /// Never invokes the allocator. Retry with rebuild on the caller if
+    /// either capacity is too small for this map and set of destinations.
+    pub fn rebuildBounded(self: *Field, map: *const network.Map, goals: []const u32, policy: network.Policy) !void {
+        return self.compute(map, goals, policy, true);
+    }
+
+    fn compute(self: *Field, map: *const network.Map, goals: []const u32, policy: network.Policy, comptime bounded: bool) !void {
         self.source = null;
         try map.validate(policy);
         if (goals.len == 0) return error.NoDestination;
         const cells = map.grid.cells;
+        if (bounded and self.steps.capacity < cells.len) return error.OutOfMemory;
         try self.steps.resize(self.allocator, cells.len);
         @memset(self.steps.items, .{});
         self.frontier.clearRetainingCapacity();
         for (goals) |goal| {
             if (goal >= cells.len) return error.InvalidCell;
             if (cells[goal].weight == 0) return error.BlockedDestination;
-            try self.visit(goal, .{ .cost = 0, .goal = goal, .next = goal });
+            try self.visit(goal, .{ .cost = 0, .goal = goal, .next = goal }, bounded);
         }
         const delta = network.offsets(map.grid.width);
         while (self.frontier.pop()) |work| {
@@ -79,7 +104,7 @@ pub const Field = struct {
                 const direction = @ctz(mask);
                 const neighbor: u32 = @intCast(@as(isize, @intCast(work.cell)) + delta[direction]);
                 const length = if (direction < 4) route.straight else route.diagonal;
-                try self.visit(neighbor, .{ .cost = here.cost + length * weight, .goal = here.goal, .next = work.cell });
+                try self.visit(neighbor, .{ .cost = here.cost + length * weight, .goal = here.goal, .next = work.cell }, bounded);
             }
         }
         self.policy = policy;
@@ -202,4 +227,22 @@ test "road-weighted A* and reverse field agree for every origin across mixed edi
             }
         }
     }
+}
+
+test "bounded fields abort cleanly on exhausted step and queue arrays" {
+    var map = try network.Map.init(t.allocator, 8, 8);
+    defer map.deinit();
+    var field: Field = .{ .allocator = t.allocator };
+    defer field.deinit();
+    try t.expectError(error.OutOfMemory, field.rebuildBounded(&map, &.{0}, .{}));
+    try field.reserve(64, 1);
+    try t.expectError(error.OutOfMemory, field.rebuildBounded(&map, &.{0}, .{}));
+    try t.expectError(error.Unprepared, field.step(1));
+    try field.reserve(64, 256);
+    const memory = field.retainedBytes();
+    field.allocator = .failing;
+    defer field.allocator = t.allocator;
+    try field.rebuildBounded(&map, &.{0}, .{});
+    try t.expectEqual(7 * route.diagonal, (try field.step(63)).?.cost);
+    try t.expectEqual(memory, field.retainedBytes());
 }

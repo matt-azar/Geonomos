@@ -11,12 +11,13 @@ const count = drivers * stops;
 const Costs = [count]geo.dispatch.Cost;
 const samples = 7;
 const Series = [samples]i96;
-const Mode = enum { routes, costs, fields };
+const Mode = enum { routes, costs, fields, rebuild, reuse };
 
 const Work = struct {
     map: *const geo.route.Map,
     batch: geo.route.Batch,
     field: geo.flow.Field,
+    cache: geo.flow.Cache,
     qs: [count]geo.route.Request = undefined,
 
     fn setup(self: *Work) void {
@@ -63,6 +64,11 @@ const Work = struct {
                     }
                 };
             },
+            .rebuild, .reuse => {
+                if (mode == .rebuild) self.cache.clear();
+                try self.cache.runCosts(io, threads, self.map, &self.qs, costs);
+                if (mode == .reuse and self.cache.rebuilt != 0) return error.ExpectedReuse;
+            },
         }
     }
 };
@@ -85,12 +91,18 @@ pub fn main(init: std.process.Init) !void {
     try terrain.populate(&map);
     _ = try map.prepareRegions(false);
     _ = try map.prepareRegions(true);
-    var work = Work{ .map = &map, .batch = .{ .allocator = a }, .field = .{ .allocator = a } };
+    var work = Work{
+        .map = &map,
+        .batch = .{ .allocator = a },
+        .field = .{ .allocator = a },
+        .cache = .{ .allocator = a, .limit = stops * 2 },
+    };
     defer work.batch.deinit();
     defer work.field.deinit();
+    defer work.cache.deinit();
     work.setup();
 
-    const modes = [_]Mode{ .costs, .routes, .fields };
+    const modes = [_]Mode{ .costs, .routes, .fields, .rebuild, .reuse };
     var reference: Costs = undefined;
     var matrix: Costs = undefined;
     try work.run(io, .costs, &reference);
@@ -106,6 +118,7 @@ pub fn main(init: std.process.Init) !void {
     if (expected.len != stops) return error.Unfilled;
     var checksum: u64 = 0;
     for (expected) |p| checksum = ((checksum *% 31 +% p.worker) *% 31 +% p.task) *% 31 +% p.cost;
+    if (checksum != 0xd5ecd0c5ca48fb8a) return error.ChangedWorkload;
 
     var times: [modes.len]Series = undefined;
     var matching: Series = undefined;
@@ -130,5 +143,6 @@ pub fn main(init: std.process.Init) !void {
     }
     std.debug.print("{d} drivers, {d} stops, {d} quotes, {d} samples, checksum 0x{x}\n", .{ drivers, stops, count, samples, checksum });
     for (modes, times) |mode, series| std.debug.print("{s} | median {d} ns\n", .{ @tagName(mode), median(series) });
+    std.debug.print("{d} cached fields | {d} bytes of steps and frontier storage\n", .{ work.cache.count(), work.cache.fieldBytes() });
     std.debug.print("matching | median {d} ns | scratch costs {d} bytes, paths {d} bytes\n", .{ median(matching), without_paths, with_paths });
 }

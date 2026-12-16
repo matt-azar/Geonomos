@@ -54,4 +54,5 @@ test {
     _ = route;
     _ = route.Batch;
     _ = flow;
+    _ = flow.Cache;
 }

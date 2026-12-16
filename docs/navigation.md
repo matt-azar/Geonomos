@@ -97,3 +97,25 @@ The returned `route.Path` borrows the buffer and includes both endpoints. One sl
 In [Alder Reach](alder-reach.md#watch-a-journey), each guest's remaining duration includes any wait, the unfinished step and each later step at the guest's speed. This is separate from the path cost, which describes the agent's routing preferences.
 
 Run `zig build bench-routes -Doptimize=ReleaseFast` to compare the two approaches for 1,024 origins on one 96×96 map. The benchmark checks every result. Individual searches produce complete paths. The field computation returns next steps and costs for a shared destination. The timing includes construction of the field, and excludes map generation for both approaches.
+
+## Reuse several destination fields
+
+When origin cells change more often than destinations, use `geo.flow.Cache` to price many trips in the same order as `route.Batch.runCosts`. This version keeps up to eight destination and policy combinations.
+
+```zig
+var cache = geo.flow.Cache{ .allocator = allocator, .limit = 8 };
+defer cache.deinit();
+var prices: [trips.len]?u64 = undefined;
+try cache.runCosts(io, 4, &map, &trips, &prices);
+if (cache.get(127, profile)) |destination| {
+    if (try destination.step(0)) |move| follow(move.next, move.goal, move.cost);
+}
+```
+
+- A field covers every origin for one destination and one complete movement policy. The cache groups requests before replacing old fields. New drivers or a different request order can use the same fields. Changing a goal or profile can require a new one. All map edits invalidate prior fields when the map revision changes.
+- The map is borrowed at a stable address. Call `cache.clear()` before destroying or replacing that map. Clearing forgets the keys and keeps the buffers for reuse. Use `deinit` to release storage. `get` returns a field only from the last successful request set. That pointer is invalid after any new run, clear or deinitialization. A step on a field after an edit returns `StaleField`.
+- Blocked destinations have no field. Their costs follow A* semantics, including a stationary trip with `leave_blocked`. More distinct passable keys than `limit` gives `TooManyFields`. A failed run clears the lookup table and leaves the output unchanged. Use a smaller set of goals or fall back to `route.Batch.runCosts`.
+- Each field needs a 16-byte step per cell and a work queue. A 512 × 512 field alone needs at least 4 MiB. Choose a limit for your map size. `fieldBytes()` counts all retained step and queue buffers, including idle fields. The request index and allocator overhead are additional. `rebuilt` counts newly computed fields on the last successful call. `retries` counts fields that needed larger queues.
+- The caller reserves scratch before dispatching workers. Each worker computes a distinct field through `Field.rebuildBounded`. The caller retries exceptionally wide frontiers with normal growth after joining. Standalone users can use `Field.reserve` and `rebuildBounded` with a custom scheduler.
+
+For numbers from a fixed workload, see the [delivery benchmark](performance.md#delivery-assignments).

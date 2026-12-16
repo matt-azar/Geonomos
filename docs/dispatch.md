@@ -34,7 +34,7 @@ A stable input order gives reproducible ties. Sort by persistent worker and task
 
 ## Combine dispatch with navigation
 
-The [example](../examples/dispatch.zig) runs `route.Batch.runCosts` for all candidate pairs, passing each driver's actual gate permissions. It runs full [path searches](navigation.md#independent-destinations) only for selected trips. A game with many drivers sharing the same goals and permissions can also use `flow.Field.step` to price each candidate. Rebuild once per destination and access profile. A field with several destinations gives the cheapest one for each origin, which loses the alternatives needed for dispatch.
+The [example](../examples/dispatch.zig) runs `route.Batch.runCosts` for all candidate pairs, passing each driver's actual gate permissions. It runs full [path searches](navigation.md#independent-destinations) only for selected trips. A game with many drivers sharing the same goals and permissions can also use [`flow.Cache.runCosts`](navigation.md#reuse-several-destination-fields) with the same inputs. It builds one field per destination and access profile. A single field with several destinations gives the cheapest one for each origin, which loses the alternatives needed for dispatch.
 
 1. Read a stable map and roster. Build a rectangular matrix in worker order.
 2. Solve, then recheck the roster and map revision before committing if either could change.
