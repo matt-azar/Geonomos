@@ -26,7 +26,6 @@ jobs:
           zig fmt --check build.zig build.zig.zon src examples bench tools
           zig build
           zig build test --summary all
-          python3 tools/check-consumer.py --package
           zig build docs
           zig build run
           zig build crossing
@@ -39,6 +38,18 @@ jobs:
           zig build bench-batch -Doptimize=ReleaseFast
           zig build bench-dispatch -Doptimize=ReleaseFast
           zig build bench-spatial -Doptimize=ReleaseFast
+      - name: Verify the standalone consumer and Godot 4.7.2 host
+        run: |
+          editor="Godot_v4.7.2-stable_linux.x86_64"
+          archive="$RUNNER_TEMP/$editor.zip"
+          curl --fail --silent --show-error --location --retry 3 --max-time 180 \
+            --proto '=https' --proto-redir '=https' \
+            "https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/$editor.zip" -o "$archive"
+          echo "cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  $archive" | sha256sum --check -
+          unzip -p "$archive" "$editor" > "$RUNNER_TEMP/godot"
+          chmod +x "$RUNNER_TEMP/godot"
+          "$RUNNER_TEMP/godot" --version
+          python3 tools/check-consumer.py --package --godot "$RUNNER_TEMP/godot"
       - name: Verify the public package at the pushed commit
         if: github.event_name == 'push' && github.repository == 'matt-azar/Geonomos'
         run: |

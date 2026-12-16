@@ -53,7 +53,7 @@ The [paired benchmark](performance.md) times all five systems separately. The in
 
 ## Exercise a downstream build
 
-Run these checks from a Geonomos checkout. The first runs in CI. The second also uses an installed 64-bit Godot 4.7 editor and a C toolchain through Zig.
+Run these checks from a Geonomos checkout. The first needs only Zig, Git and Python 3. The second also uses an installed 64-bit Godot 4.7 editor and a C toolchain through Zig. CI verifies the SHA-256 digest of the official Linux x86-64 Godot 4.7.2 archive before running both hosts on the packaged source.
 
 ```sh
 python3 tools/check-consumer.py
