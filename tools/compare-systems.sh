@@ -16,3 +16,7 @@ pub const jobs = @import("jobs.zig");
 ZIG
 zig test --dep geonomos --dep reference -Mroot=tools/systems.zig \
   -Mgeonomos=src/root.zig -Mreference="$temp/reference.zig"
+if [[ ${2:-} == --bench ]]; then
+    zig run -OReleaseFast --dep geonomos --dep reference -Mroot=tools/measure.zig \
+        -Mgeonomos=src/root.zig -Mreference="$temp/reference.zig"
+fi

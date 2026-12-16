@@ -5,6 +5,7 @@ pub const jobs = @import("jobs.zig");
 pub const terrain = @import("terrain.zig");
 pub const spatial = @import("spatial.zig");
 pub const route = @import("route.zig");
+pub const flow = @import("flow.zig");
 
 pub const Clock = @import("clock.zig").Clock;
 pub const entity = @import("entity.zig");
@@ -24,4 +25,5 @@ test {
     _ = terrain;
     _ = spatial;
     _ = route;
+    _ = flow;
 }

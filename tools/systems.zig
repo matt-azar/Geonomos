@@ -113,3 +113,55 @@ test "one-row storage preserves values and owns snapshots" {
     }
     try t.expectEqualSlices(u8, a.items(), b.cells);
 }
+
+test "policies match restricted routes across bridges, gates, barriers, roads and edits" {
+    const fixture = @import("traffic.zig");
+    const side = 37;
+    var old: ref.map.Map = undefined;
+    old.init();
+    defer old.deinit();
+    try fixture.populate(side, &old);
+    var map = try geo.route.Map.init(t.allocator, side, side);
+    defer map.deinit();
+    var scratch: ref.route.Scratch = .{};
+    defer scratch.free();
+    var out: ref.map.List(i32) = .{};
+    defer out.free();
+    var search = geo.route.Search{ .allocator = t.allocator };
+    defer search.deinit();
+    for (0..2) |round| {
+        if (round == 1) {
+            old.setGates(&.{});
+            for (0..side) |z| {
+                _ = old.setCell(@intCast(z * side + 8), ref.map.ROAD, 0, 0, 0, false);
+                _ = old.setEdge(1, @intCast(z * (side + 1) + side / 2), 0);
+            }
+        }
+        inline for (fixture.modes) |mode| {
+            try fixture.sync(&old, &map, mode);
+            for (0..side * side) |i| {
+                const steps = switch (mode) {
+                    .vehicle => ref.route.vehicleSteps(&old, i % side, i / side),
+                    .bus => ref.route.busSteps(&old, i % side, i / side),
+                    .dinosaur => ref.route.dinosaurSteps(&old, i % side, i / side),
+                };
+                const cell = map.grid.cells[i];
+                const actual: u8 = if (mode == .dinosaur and cell.weight == 0) 0 else cell.mask(mode == .vehicle);
+                try t.expectEqual(steps, actual);
+            }
+            for (0..300) |k| {
+                const p = fixture.pair(side, k);
+                const cost = ([_]u16{ 1, 12, 1000 })[k % 3];
+                ref.route.find(&old, &scratch, mode, p.from, p.to, cost, &out);
+                var options = fixture.policy(mode, cost);
+                // The host permits a stationary one-cell path on a blocked origin.
+                if (p.from == p.to) options.leave_blocked = true;
+                const result = try search.findWith(&map, p.from, p.to, options);
+                errdefer std.debug.print("{s} round {d}, pair {d}: {d}->{d}, weight {d}\n", .{ @tagName(mode), round, k, p.from, p.to, cost });
+                try t.expectEqual(out.len, if (result) |path| path.cells.len else 0);
+                if (result) |path| for (path.cells, out.buf[0..out.len]) |a, b| try t.expectEqual(@as(u32, @intCast(b)), a);
+                try t.expectEqual(scratch.expanded, search.expanded);
+            }
+        }
+    }
+}

@@ -29,6 +29,8 @@ The [valley crossing](../examples/crossing.zig) shows how to combine the five mo
 
 ### Route ordering
 
-Maps allow up to 1,024 cells per axis. A diagonal needs both flank cells open. The A* estimate assumes unit cost and uses octile distance. Integer weights keep it consistent, so a closed cell stays closed. A four-way heap orders candidates by total estimated cost, distance remaining in sixteenths, deviation from the start–goal line and cell number. Search stamps let repeated queries reuse storage.
+Maps allow up to 1,024 cells per axis. A diagonal needs both flank cells open. The default A* estimate uses octile distance. [Road-aware profiles](navigation.md) add a lower bound on off-road penalties. Integer weights keep it consistent, so a closed cell stays closed. A four-way heap orders candidates by total estimated cost, distance remaining in sixteenths, deviation from the start–goal line and cell number. Search stamps let repeated queries reuse storage.
 
 Path cost uses integer units. Divide by `route.straight` for display. For straight cost Q and diagonal cost P, P² − 2Q² = 1. Since P and Q are coprime, a nonzero difference in diagonal coefficients smaller than Q cannot make an integer tie. Replacing √2 with P/Q changes such a difference by less than 1/Q, so it cannot reverse the sign of a nonzero integer-key difference either. Compile-time bounds cover the supported dimensions and weights.
+
+See [simulation and saves](simulation.md) for clocks, stable entity IDs, event ordering and snapshots. See [navigation](navigation.md) for road preparation, access policies, editing and shared routes. The [benchmark notes](performance.md) explain how to choose a spatial query and reproduce comparisons.

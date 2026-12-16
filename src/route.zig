@@ -1,91 +1,66 @@
 //! Eight-way A* on an editable grid. One scratch object per concurrent search.
 const std = @import("std");
-const Grid = @import("storage.zig").Grid;
+const network = @import("network.zig");
+pub const Map = network.Map;
+pub const Policy = network.Policy;
+pub const Edge = network.Edge;
 const Allocator = std.mem.Allocator;
-const max_side = 1024;
-const max_weight = 2000;
+pub const max_side = network.max_side;
+pub const max_weight = network.max_weight;
 // P² - 2Q² = 1. For differences in diagonal coefficients below Q,
 // integer keys preserve the ordering of straight + diagonal * sqrt(2).
 pub const straight: u64 = 3_166_815_962;
 pub const diagonal: u64 = 4_478_554_083;
 comptime {
-    const bound = (max_side * max_side * max_weight + max_side);
+    const bound = max_side * max_side * max_weight + max_side * max_weight;
     if (@as(u128, diagonal) * diagonal != 2 * @as(u128, straight) * straight + 1 or
         bound >= straight or @as(u128, bound) * diagonal > std.math.maxInt(u64))
         @compileError("review route key limits");
 }
 
-const Cell = struct { weight: u16 = 1, steps: u8 = 0 };
-pub const Map = struct {
-    grid: Grid(Cell),
+const Node = struct { cost: u64 = 0, parent: u32 = 0, stamp: u32 = 0, closed: bool = false };
 
-    pub fn init(a: Allocator, width: usize, depth: usize) !Map {
-        if (width > max_side or depth > max_side) return error.GridTooLarge;
-        var map: Map = .{ .grid = try Grid(Cell).init(a, width, depth, .{}) };
-        for (0..map.grid.cells.len) |i| map.refresh(i % width, i / width);
-        return map;
-    }
-    pub fn deinit(self: *Map) void {
-        self.grid.deinit();
+const Target = struct {
+    gx: i64,
+    gz: i64,
+    sx: i64,
+    sz: i64,
+    off_road: u64,
+    goal_far: u64,
+
+    fn init(start: usize, goal: usize, width: usize, policy: Policy, goal_far: u16) Target {
+        const gx: i64 = @intCast(goal % width);
+        const gz: i64 = @intCast(goal / width);
+        return .{
+            .gx = gx,
+            .gz = gz,
+            .sx = @as(i64, @intCast(start % width)) - gx,
+            .sz = @as(i64, @intCast(start / width)) - gz,
+            .off_road = policy.off_road,
+            .goal_far = goal_far,
+        };
     }
 
-    /// Zero blocks a cell. Other values multiply the cost of entering it.
-    pub fn setWeight(self: *Map, cell: usize, weight: u16) !void {
-        if (cell >= self.grid.cells.len) return error.InvalidCell;
-        if (weight > max_weight) return error.InvalidWeight;
-        const changed = (self.grid.cells[cell].weight == 0) != (weight == 0);
-        self.grid.cells[cell].weight = weight;
-        if (!changed) return;
-        const x = cell % self.grid.width;
-        const z = cell / self.grid.width;
-        // Only these origins can use the edited cell as a destination or flank.
-        for (z -| 1..@min(z + 2, self.grid.height)) |row| {
-            for (x -| 1..@min(x + 2, self.grid.width)) |col| self.refresh(col, row);
+    fn priority(self: Target, cost: u64, i: usize, x: i64, z: i64, far: u16) u128 {
+        const dx = x - self.gx;
+        const dz = z - self.gz;
+        const lo = @min(@abs(dx), @abs(dz));
+        const hi = @max(@abs(dx), @abs(dz));
+        var estimate = (hi - lo) * straight + lo * diagonal;
+        if (self.off_road > 1) {
+            // A path either avoids roads entirely or pays at least this
+            // many non-road entries before its first and after its last road.
+            const steps = (far -| 1) + self.goal_far;
+            estimate += (self.off_road - 1) * @min(estimate, steps * straight);
         }
-    }
-
-    fn refresh(self: *Map, x: usize, z: usize) void {
-        const width = self.grid.width;
-        const i = z * width + x;
-        const cells = self.grid.cells;
-        const e = x + 1 < width and cells[i + 1].weight != 0;
-        const w = x > 0 and cells[i - 1].weight != 0;
-        const s = z + 1 < self.grid.height and cells[i + width].weight != 0;
-        const n = z > 0 and cells[i - width].weight != 0;
-        const allowed = [_]bool{
-            e,
-            w,
-            s,
-            n,
-            e and s and cells[i + width + 1].weight != 0,
-            w and s and cells[i + width - 1].weight != 0,
-            e and n and cells[i - width + 1].weight != 0,
-            w and n and cells[i - width - 1].weight != 0,
-        };
-        var bits: u8 = 0;
-        inline for (allowed, 0..) |ok, d| if (ok) {
-            bits |= @as(u8, 1) << d;
-        };
-        cells[i].steps = if (cells[i].weight == 0) 0 else bits;
+        const cross: u64 = @min(@abs(dx * self.sz - dz * self.sx), 0xfffff);
+        const near: u64 = @min(estimate * 16 / straight, 0xffffff);
+        return (@as(u128, cost + estimate) << 64) | (near << 40) | (cross << 20) | i;
     }
 };
 
-const Node = struct { cost: u64 = 0, parent: u32 = 0, stamp: u32 = 0, closed: bool = false };
-
-fn priority(cost: u64, i: usize, width: usize, start: usize, goal: usize) u128 {
-    const gx: i64 = @intCast(goal % width);
-    const gz: i64 = @intCast(goal / width);
-    const dx = @as(i64, @intCast(i % width)) - gx;
-    const dz = @as(i64, @intCast(i / width)) - gz;
-    const lo = @min(@abs(dx), @abs(dz));
-    const hi = @max(@abs(dx), @abs(dz));
-    const estimate = (hi - lo) * straight + lo * diagonal;
-    const sx = @as(i64, @intCast(start % width)) - gx;
-    const sz = @as(i64, @intCast(start / width)) - gz;
-    const cross: u64 = @min(@abs(dx * sz - dz * sx), 0xfffff);
-    // Break ties by remaining distance in sixteenths, line deviation, then cell.
-    return (@as(u128, cost + estimate) << 64) | ((estimate * 16 / straight) << 40) | (cross << 20) | i;
-}
+const step_x = [8]i64{ 1, -1, 0, 0, 1, -1, 1, -1 };
+const step_z = [8]i64{ 0, 0, 1, -1, 1, 1, -1, -1 };
 
 pub const Path = struct { cells: []const u32, cost: u64 };
 
@@ -148,15 +123,27 @@ pub const Search = struct {
     /// Returns null for blocked or disconnected endpoints. The returned slice
     /// belongs to this search until the next find or deinit.
     pub fn find(self: *Search, map: *const Map, start: usize, goal: usize) !?Path {
+        return self.findWith(map, start, goal, .{});
+    }
+
+    /// Use a road penalty and gate permissions without duplicating the map.
+    pub fn findWith(self: *Search, map: *const Map, start: usize, goal: usize, policy: Policy) !?Path {
         const cells = map.grid.cells;
         self.expanded = 0;
         self.heap.clearRetainingCapacity();
         self.path.clearRetainingCapacity();
         if (start >= cells.len or goal >= cells.len) return error.InvalidCell;
-        if (cells[start].weight == 0 or cells[goal].weight == 0) return null;
+        try map.validate(policy);
+        if (cells[start].weight == 0 and !policy.leave_blocked) return null;
+        if (start == goal) {
+            try self.path.append(self.allocator, @intCast(start));
+            return .{ .cells = self.path.items, .cost = 0 };
+        }
+        if (cells[goal].weight == 0) return null;
+        if (cells[start].weight != 0 and !(map.connected(start, goal, policy.gates) orelse true)) return null;
         const width = map.grid.width;
-        const stride: isize = @intCast(width);
-        const delta = [_]isize{ 1, -1, stride, -stride, stride + 1, stride - 1, 1 - stride, -stride - 1 };
+        const delta = network.offsets(width);
+        const target = Target.init(start, goal, width, policy, cells[goal].far);
         const old = self.nodes.items.len;
         if (old < cells.len) {
             try self.nodes.resize(self.allocator, cells.len);
@@ -185,16 +172,18 @@ pub const Search = struct {
                 std.mem.reverse(u32, self.path.items);
                 return .{ .cells = self.path.items, .cost = nodes[i].cost };
             }
-            var mask = cells[i].steps;
+            const x: i64 = @intCast(i % width);
+            const z: i64 = @intCast(i / width);
+            var mask = cells[i].mask(policy.gates);
             while (mask != 0) : (mask &= mask - 1) {
                 const d = @ctz(mask);
                 const j: usize = @intCast(@as(isize, @intCast(i)) + delta[d]);
                 const distance = if (d < 4) straight else diagonal;
-                const cost = nodes[i].cost + distance * cells[j].weight;
+                const cost = nodes[i].cost + distance * cells[j].cost(policy);
                 const next = &nodes[j];
                 if (next.stamp == self.stamp and (next.closed or next.cost <= cost)) continue;
                 next.* = .{ .stamp = self.stamp, .parent = @intCast(i), .cost = cost };
-                try self.push(priority(cost, j, width, start, goal));
+                try self.push(target.priority(cost, j, x + step_x[d], z + step_z[d], cells[j].far));
             }
         }
         return null;
@@ -246,7 +235,7 @@ test "weighted routes match independent exhaustive relaxation after each edit" {
     const inf = std.math.maxInt(u64);
     for (0..32) |edit| {
         var r = @import("rng.zig").at(913, 0, edit, 0);
-        const cell = 1 + r.below(count - 1);
+        const cell: usize = @intCast(1 + r.below(count - 1));
         weights[cell] = if (edit % 3 == 0) 0 else @intCast(1 + r.below(2000));
         try map.setWeight(cell, weights[cell]);
         // Deliberately avoid the heap, heuristic, offsets and cached steps.
@@ -276,4 +265,29 @@ test "weighted routes match independent exhaustive relaxation after each edit" {
             try std.testing.expectEqual(expected, if (path) |p| p.cost else inf);
         }
     }
+}
+
+test "road preference, gate credentials and unreachable early exit" {
+    const t = std.testing;
+    var map = try Map.init(t.allocator, 7, 3);
+    defer map.deinit();
+    var search: Search = .{ .allocator = t.allocator };
+    defer search.deinit();
+    const prefer: Policy = .{ .off_road = 12 };
+    for (0..7) |i| try map.setRoad(i, true);
+    try t.expectError(error.RoadsNotPrepared, search.findWith(&map, 7, 13, prefer));
+    map.prepareRoads();
+    try t.expectEqual(6 * straight, (try search.find(&map, 7, 13)).?.cost);
+    const trip = (try search.findWith(&map, 7, 13, prefer)).?;
+    try t.expectEqualSlices(u32, &.{ 7, 1, 2, 3, 4, 5, 6, 13 }, trip.cells);
+    for ([_]usize{ 2, 9, 16 }) |i| try map.setEdge(i, i + 1, .wall);
+    try map.setEdge(9, 10, .gate);
+    _ = try map.prepareRegions(false);
+    try t.expect(try search.findWith(&map, 7, 13, prefer) == null);
+    try t.expectEqual(0, search.expanded);
+    try t.expect(try search.findWith(&map, 7, 13, .{ .off_road = 12, .gates = true }) != null);
+    try map.setWeight(7, 0);
+    try t.expect(try search.find(&map, 7, 8) == null);
+    try t.expectEqual(2, (try search.findWith(&map, 7, 8, .{ .leave_blocked = true })).?.cells.len);
+    try t.expectError(error.InvalidWeight, search.findWith(&map, 7, 8, .{ .off_road = 0 }));
 }
