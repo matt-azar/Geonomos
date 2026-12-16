@@ -32,5 +32,9 @@ jobs:
           zig-out/bin/orchard --ticks 237 --workers 4 --save "$RUNNER_TEMP/part.geo"
           zig-out/bin/orchard --load "$RUNNER_TEMP/part.geo" --ticks 363 --workers 2 --save "$RUNNER_TEMP/resumed.geo"
           cmp "$RUNNER_TEMP/full.geo" "$RUNNER_TEMP/resumed.geo"
+          zig-out/bin/valley --expand --ticks 900 --save "$RUNNER_TEMP/valley.geo"
+          zig-out/bin/valley --expand --ticks 311 --save "$RUNNER_TEMP/valley-part.geo"
+          zig-out/bin/valley --load "$RUNNER_TEMP/valley-part.geo" --ticks 589 --save "$RUNNER_TEMP/valley-resumed.geo"
+          cmp "$RUNNER_TEMP/valley.geo" "$RUNNER_TEMP/valley-resumed.geo"
           zig build bench -Doptimize=ReleaseFast
           zig build bench-routes -Doptimize=ReleaseFast

@@ -2,7 +2,18 @@
 
 Geonomos is an open-source 3D simulation and management game engine in development, written in Zig.
 
-**0.2.0-dev** includes a fixed-step clock, generational entities, scheduled events, versioned saves, deterministic random streams, allocator-owned grids, parallel jobs, spatial indexing, weighted pathfinding and terrain sampling. The headless example uses it to ask a simple management question. If 64 animals can graze in a second meadow, how many more meals can they find in a day?
+**0.3.0-dev** includes a fixed-step simulation, stable entities, scheduled events, versioned saves, deterministic random streams, grids, jobs, spatial queries, pathfinding, terrain editing and 3D picking. It runs headless with **Zig 0.17.1**.
+
+## Manage Alder Reach
+
+Should a small nature reserve spend $110 on a new trail and lookout? Run both layouts for six simulated minutes.
+
+```sh
+zig build valley -- --ticks 5400
+zig build valley -- --expand --ticks 5400
+```
+
+The expansion increases visits from 133 to 171 and leaves the reserve $248 ahead. [Alder Reach](docs/alder-reach.md) shows how to combine the engine systems and compare changes using the same seed. The [world editing guide](docs/world.md) covers terrain brushes, building previews, undo, picking and movement.
 
 ## Save a simulation and resume it
 
@@ -35,7 +46,7 @@ Both runs use the same hunger decisions. Opening the gate adds movement decision
 zig build crossing
 ```
 
-The [valley example](examples/crossing.zig) samples terrain and counts nearby visitors to set the cost of each cell. It then finds a route to the other bank, opens a bridge and searches again. With 96 visitors the trip drops from 52 steps to 47. The test compares the same plan using one and four workers.
+The [crossing example](examples/crossing.zig) samples terrain and counts nearby visitors to set the cost of each cell. It then finds a route to the other bank, opens a bridge and searches again. With 96 visitors the trip drops from 52 steps to 47. The test compares the same plan using one and four workers.
 
 For agents heading to shared destinations, [navigation fields](docs/navigation.md) compute each cell's cheapest next step. Profiles can favor roads, use gates or leave a newly blocked origin. See [comparative benchmarks](docs/performance.md) for measured costs and limitations.
 
