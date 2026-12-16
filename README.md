@@ -1,9 +1,59 @@
 # Geonomos
 
-Geonomos is an open-source 3D engine for simulation and management games, written in Zig.
+Geonomos is an open-source 3D simulation and management game engine in development, written in Zig.
 
-The goal is to let developers run the same world with or without graphics. For example, you could simulate a day of visitor traffic on a new path layout, then open the saved world in 3D to see where crowds gather.
+The first part of **0.1.0-dev** is a library for reproducible random decisions. The headless example uses it to ask a simple management question. If 64 animals can graze in a second meadow, how many more meals can they find in a day?
 
-Geonomos grew out of Dinosaur Park. The engine code still lives in the game’s repository while we separate the reusable systems from the game.
+## Run the reserve
+
+Use **Zig 0.17.1**. No game checkout, graphics libraries or assets are required.
+
+```sh
+zig build run
+```
+
+```text
+64 grazers, 24 hours, seed 73
+Gate closed: 324 missed meals, grass remaining west 0, east 100
+Gate open: 0 missed meals, grass remaining west 54, east 76
+```
+
+Both runs use the same hunger decisions. Opening the gate adds movement decisions without changing when an animal gets hungry. Try changing the grass growth rate in [the example](examples/reserve.zig) and run it again.
+
+## Use the library
+
+From a Zig project with a package manifest, fetch the development branch. Commit the resulting manifest to pin the dependency.
+
+```sh
+zig fetch --save git+https://github.com/matt-azar/geonomos.git#dev
+```
+
+In your build function, pass your target and optimization mode and attach the module to your application's root module.
+
+```zig
+const geo = b.dependency("geonomos", .{ .target = target, .optimize = optimize });
+exe.root_module.addImport("geonomos", geo.module("geonomos"));
+```
+
+In your application, give each decision a stable purpose number.
+
+```zig
+const geo = @import("geonomos");
+
+fn wantsToGraze(seed: u64, animal_id: u64, tick: u64) bool {
+    var hunger = geo.rng.at(seed, animal_id, tick, 1);
+    return hunger.below(2) == 0;
+}
+```
+
+## Development
+
+| Command | Result |
+| --- | --- |
+| `zig build` | Install the reserve executable in `zig-out/bin` |
+| `zig build test` | Check reference sequences, helper functions and herd behavior |
+| `zig build bench -Doptimize=ReleaseFast` | Time 4,194,304 streams with one draw each and verify the checksum |
+
+The 3D viewer, terrain and navigation still live in Dinosaur Park. See the [architecture and contribution guide](docs/architecture.md) and [separation roadmap](docs/separation.md).
 
 [MIT License](LICENSE)
