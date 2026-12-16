@@ -2,6 +2,19 @@
 
 The goal is to run Dinosaur Park directly on Geonomos. Geonomos owns the reusable simulation, game loop, presentation and platform services. Dinosaur Park owns the park's rules, content, UI design and save schema. Build and exercise the engine independently with original examples before moving the game.
 
+## Check the current standalone game
+
+Start each extraction by checking the [game integration ledger](https://github.com/matt-azar/dinosaur-park/blob/dev/docs/handoffs/geonomos.md) and reviewing changes on Dinosaur Park’s `dev` branch, including `engine/` and `native/src/`. A local checkout may be on a different branch. Keep game source out of the engine package.
+
+```sh
+tools/compare-park.sh
+tools/compare-park.sh 880bc1673e81aba9a22bc3685332e55f8cca7a15
+```
+
+The first command prints the current game revision. Pass a reviewed full commit ID to fetch eleven reference files, verify their Git blob IDs, compile them locally and run eight comparisons. This optional check uses Git, GitHub CLI, jq, Bash and Zig 0.17.1. It runs against the current Geonomos working tree and discards the game files on exit. Record the Geonomos commit from a clean tree for reproducible results.
+
+The standalone clock check compares 16,384 frames, including long stalls, speed changes, pauses and single steps. To match the game, use a 15 Hz clock, call `accumulateLimited(elapsed_ns, 8)` and consume all due ticks before drawing. This preserves fractional time while dropping excess whole ticks. Ordinary `accumulate` still queues all ticks. The comparisons cover individual systems. Full park saves, event logs and viewer output need separate checks.
+
 ## First compatibility check
 
 The random stream tests use reference values generated from `native/src/rng.zig` at Dinosaur Park revision `46a560158cb419f37d6541108f7180e6dd412c0e` (file SHA-256 `55ccf67df99cf56ed001f582d2bc6df1c24da82a265112ff56ada0e89aae1f99`). The package tests use fixed vectors and need only this repository.

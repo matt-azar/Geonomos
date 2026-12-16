@@ -1,5 +1,5 @@
 //! Fixed-step time. The host provides elapsed nanoseconds, so replay never
-//! needs to query a system clock. A slow frame creates debt instead of
+//! needs to query a system clock. By default a slow frame creates debt instead of
 //! discarding ticks or increasing the length of a simulation step.
 const std = @import("std");
 const t = std.testing;
@@ -34,10 +34,17 @@ pub const Clock = struct {
     /// No rounding per frame, even at frequencies like 15 or 60 Hz.
     /// On overflow the clock is unchanged.
     pub fn accumulate(self: *Clock, elapsed_ns: u64) !void {
+        try self.accumulateLimited(elapsed_ns, std.math.maxInt(u64));
+    }
+
+    /// Queue at most max_ticks newly due ticks from this frame. Discard
+    /// excess whole ticks while retaining the fractional phase and any
+    /// existing debt. Drain the queue each frame for a strict frame cap.
+    pub fn accumulateLimited(self: *Clock, elapsed_ns: u64, max_ticks: u64) !void {
         if (!self.valid()) return error.InvalidClock;
         if (self.paused) return;
         const scaled = @as(u128, elapsed_ns) * self.hz * self.speed_milli + self.phase;
-        const due = scaled / unit;
+        const due = @min(scaled / unit, max_ticks);
         if (due > std.math.maxInt(u64) - self.tick - self.pending) return error.TickOverflow;
         self.pending += @intCast(due);
         self.phase = @intCast(scaled % unit);
@@ -103,4 +110,21 @@ test "pause freezes debt, explicit step advances once, overflow is atomic" {
     try t.expectEqualDeep(before, clock);
     while (clock.take()) |_| {}
     try t.expectError(error.TickOverflow, clock.step());
+}
+
+test "bounded catch-up preserves phase and existing debt, even near tick overflow" {
+    var c = try Clock.init(15);
+    try c.accumulate(100_000_000);
+    try c.accumulateLimited(1_010_000_000, 8);
+    try t.expectEqual(9, c.pending);
+    try t.expectEqual(650_000_000_000, c.phase);
+    while (c.take()) |_| {}
+    try c.accumulateLimited(1_010_000_000, 0);
+    try t.expectEqual(0, c.pending);
+    try t.expectEqual(800_000_000_000, c.phase);
+    c.tick = std.math.maxInt(u64) - 8;
+    try c.accumulateLimited(std.math.maxInt(u64), 8);
+    const before = c;
+    try t.expectError(error.TickOverflow, c.accumulateLimited(std.time.ns_per_s, 8));
+    try t.expectEqualDeep(before, c);
 }
