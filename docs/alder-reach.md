@@ -41,3 +41,15 @@ Use `--ticks 0` to inspect a file without advancing it. Checkpoints include the 
 - [editor.zig](../examples/valley/editor.zig) calculates a price from unique changes. A draft goes into a private copy of the map. A second navigation cache checks lookout access and active journeys. A successful commit swaps caches, replaces the map and records the edit. A rejected edit changes none of the live data. The last 24 edits can be undone, with the same validation against current occupants.
 
 Copying the map is inexpensive here. Large worlds can use the [editing APIs](world.md) with dirty rectangles or independently staged chunks.
+
+## Check host compatibility
+
+`zig build wasm` writes a freestanding WebAssembly module to `zig-out/web/valley.wasm`. It has no imports. After generating the files above, use Node.js 20 or newer for a cross-host check.
+
+```sh
+node tools/check-web.mjs zig-out/web/valley.wasm partial.geo full.geo web.geo
+zig build valley -- --load web.geo --ticks 589 --save native.geo
+cmp native.geo full.geo
+```
+
+The script builds the expansion through the host interface, checks a preview and a failed edit, compares the first 311 ticks, rejects a damaged checkpoint and then loads the native save. At tick 900 it compares every byte again. The last two commands check resuming in the opposite direction. This verifies simulation state. Rasterization and wall-clock input timing can vary between machines.

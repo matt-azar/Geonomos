@@ -36,4 +36,26 @@ pub fn build(b: *std.Build) void {
             tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = program.root_module })).step);
         }
     }
+
+    const wasm_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
+    const web_geo = b.createModule(.{
+        .root_source_file = b.path("src/root.zig"),
+        .target = wasm_target,
+        .optimize = .small,
+    });
+    const wasm = b.addExecutable(.{
+        .name = "valley",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("examples/valley/wasm.zig"),
+            .target = wasm_target,
+            .optimize = .small,
+            .imports = &.{.{ .name = "geonomos", .module = web_geo }},
+        }),
+    });
+    wasm.entry = .disabled;
+    wasm.rdynamic = true;
+    wasm.export_memory = true;
+    wasm.stack_size = 2 * 1024 * 1024;
+    const web_wasm = b.addInstallFile(wasm.getEmittedBin(), "web/valley.wasm");
+    b.step("wasm", "Build the freestanding reserve for WebAssembly").dependOn(&web_wasm.step);
 }
