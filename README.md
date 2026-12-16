@@ -2,7 +2,7 @@
 
 Geonomos is an open-source 3D simulation and management game engine in development, written in Zig.
 
-The first part of **0.1.0-dev** is a library for reproducible random decisions. The headless example uses it to ask a simple management question. If 64 animals can graze in a second meadow, how many more meals can they find in a day?
+**0.1.0-dev** includes deterministic random streams, allocator-owned grids, parallel jobs, spatial indexing, weighted pathfinding and terrain sampling. The headless example uses it to ask a simple management question. If 64 animals can graze in a second meadow, how many more meals can they find in a day?
 
 ## Run the reserve
 
@@ -19,6 +19,14 @@ Gate open: 0 missed meals, grass remaining west 54, east 76
 ```
 
 Both runs use the same hunger decisions. Opening the gate adds movement decisions without changing when an animal gets hungry. Try changing the grass growth rate in [the example](examples/reserve.zig) and run it again.
+
+## Plan a river crossing
+
+```sh
+zig build crossing
+```
+
+The [valley example](examples/crossing.zig) samples terrain and counts nearby visitors to set the cost of each cell. It then finds a route to the other bank, opens a bridge and searches again. With 96 visitors the trip drops from 52 steps to 47. The test compares the same plan using one and four workers.
 
 ## Use the library
 
@@ -58,10 +66,10 @@ fn wantsToGraze(seed: u64, animal_id: u64, tick: u64) bool {
 
 | Command | Result |
 | --- | --- |
-| `zig build` | Install the reserve executable in `zig-out/bin` |
-| `zig build test` | Check reference sequences, helper functions and herd behavior |
+| `zig build` | Install both example executables in `zig-out/bin` |
+| `zig build test` | Check the engine modules and both examples |
 | `zig build bench -Doptimize=ReleaseFast` | Time 4,194,304 streams with one draw each and verify the checksum |
 
-The 3D viewer, terrain and navigation still live in Dinosaur Park. See the [architecture and contribution guide](docs/architecture.md) and [separation roadmap](docs/separation.md).
+The 3D viewer and game-specific movement rules still live in Dinosaur Park. See the [architecture and contribution guide](docs/architecture.md) and [separation roadmap](docs/separation.md).
 
 [MIT License](LICENSE)

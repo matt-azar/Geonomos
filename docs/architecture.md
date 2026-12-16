@@ -16,3 +16,19 @@ The stream API provides `next()` for a 64-bit integer, `float()` for a fraction 
 - Run `zig fmt --check build.zig build.zig.zon src examples bench tools`, `zig build test` and `zig build run` with Zig 0.17.1.
 - Treat changes to reference outputs as replay compatibility changes. Explain how existing saves and simulations are affected before updating fixtures.
 - For performance work, run the release benchmark several times on the same hardware. Report the compiler, target, median time and checksum. Wall time varies by machine. The benchmark checks the result independently of timing.
+
+## Running a simulation step
+
+The [valley crossing](../examples/crossing.zig) shows how to combine the five modules. The application supplies the allocator, I/O runtime and simulation rules. The example decides that negative heights mean water and nearby visitors increase travel costs.
+
+1. Allocate corner heights with `storage.Grid(f32).init(allocator, width + 1, depth + 1, fill)`. Grids own their cells. Use `clone` for an independent snapshot, and `deinit` once per owner. Resizing preserves the overlapping rectangle and fills new cells. It invalidates views on success.
+2. Borrow that slice with `terrain.HeightField.init(corners, width, depth, cell_size)`. Heights are in row-major order. `heightAt(x, z)` samples the triangles on the NW–SE diagonal in double precision. Coordinates clamp to the grid, with a 0.001-cell inset on its far sides. In-place corner edits show up immediately. Recreate the view after replacing or resizing the backing grid.
+3. Build a `spatial.Index` with dimensions in buckets and a bucket size in world units. `rebuild(entries)` copies the entries into stable bucket order. Each entry carries an application ID, position and optional flags. `near(x, z, radius)` includes points on the circle and returns entries in row, column and insertion order. The index and all borrowed iterators must stay unchanged while jobs read them.
+4. Use `jobs.each(io, workers, rows, context, callback)` to process fixed chunks of 256 rows. The callback receives the context, chunk ID, first row and exclusive end. Request 1–64 workers including the caller. Zig's I/O runtime may schedule fewer helpers. A request for one runs inline. Workers may read snapshots and write disjoint outputs. For shared effects, give each chunk a result slot and merge in increasing chunk order after success. Discard partial outputs if canceled.
+5. Apply movement costs with `route.Map.setWeight(cell, weight)` on the writer. Cells are numbered `z * width + x`. Zero blocks a cell and 1–2000 multiply the cost of entering it. Only edit through this method so the eight-direction masks stay current. Readers can share the map between edits. Each concurrent search needs its own `route.Search{ .allocator = allocator }`. The returned path includes both endpoints. Copy its cells before reusing or freeing the search.
+
+### Route ordering
+
+Maps allow up to 1,024 cells per axis. A diagonal needs both flank cells open. The A* estimate assumes unit cost and uses octile distance. Integer weights keep it consistent, so a closed cell stays closed. A four-way heap orders candidates by total estimated cost, distance remaining in sixteenths, deviation from the start–goal line and cell number. Search stamps let repeated queries reuse storage.
+
+Path cost uses integer units. Divide by `route.straight` for display. For straight cost Q and diagonal cost P, P² − 2Q² = 1. Since P and Q are coprime, a nonzero difference in diagonal coefficients smaller than Q cannot make an integer tie. Replacing √2 with P/Q changes such a difference by less than 1/Q, so it cannot reverse the sign of a nonzero integer-key difference either. Compile-time bounds cover the supported dimensions and weights.

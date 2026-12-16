@@ -24,3 +24,23 @@ Dinosaur Park still uses its own generator. Coordinate the first switch with the
 4. **Terrain and presentation.** Move independently testable mesh generation first. Keep rendering optional and demonstrate it with distributable example data. Verify the headless build still works without graphics dependencies.
 
 For each step, capture correctness and timing baselines before switching the consumer. Keep the prior working game revision available for rollback. A passing library test alone cannot establish gameplay or performance parity.
+
+## First five modules on dev
+
+The [crossing example](../examples/crossing.zig) exercises all five with no game dependencies. The original implementations remain in use in Dinosaur Park. To compare against the original code, use a trusted copy of `native/src` from revision `a6a2e20cae5747151d33084ad73f7fa8ee6a7f1e` with Zig 0.17.1.
+
+```sh
+./tools/compare-systems.sh /path/to/native/src
+```
+
+This optional script copies nine Zig files into a temporary directory and compiles the comparisons there using the Geonomos module. It neither downloads game code nor writes to the reference directory. The standard build and CI use only this repository.
+
+| Module | What the comparison covers | Remaining integration work |
+| --- | --- | --- |
+| Storage | One-row byte grid growth, shrinkage and independent snapshots | Host allocator and packed-array adapters |
+| Jobs | Chunk IDs and row boundaries at six sizes, including empty and partial batches | Profile runtime scheduling and game event merges under load |
+| Spatial | 256 ordered radius queries over 2,048 entries, including outliers | Translate game-specific IDs and flags. Geonomos filters in double precision, so check borderline fractional distances |
+| Routing | 768 endpoint pairs on open and edited 32×32 grids, comparing every path cell and expansion count | Fences, gates, road-specific estimates, regions and vehicle rules remain outside the generic grid. Define blocked start-equals-goal behavior at the adapter |
+| Terrain | 10,201 height samples over a 16×16 field including out-of-bounds positions | Mesh generation, editing tools and rendering |
+
+The independent weighted routing test checks 640 results against exhaustive relaxation. None of these checks measure game frame time. Before replacing a subsystem, repeat the checks against the current game revision and compare seeded runs and timings in both game builds.

@@ -27,4 +27,5 @@ jobs:
           zig build
           zig build test --summary all
           zig build run
+          zig build crossing
           zig build bench -Doptimize=ReleaseFast
