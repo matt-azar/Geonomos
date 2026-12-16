@@ -292,3 +292,66 @@ test "a validly encoded but divergent replay cannot replace an existing session"
     try t.expectEqual(.tree, s.game.world.state.tiles[cell(23, 20)]);
     try t.expectError(error.RecordingEnded, s.exportLog(a));
 }
+
+test "the arrival schedule and direction of a moving animal must be consistent" {
+    var g = try Game.init(t.allocator);
+    defer g.deinit();
+    g.world.queue.heap.items[0].tick += 1;
+    const off_schedule = try g.save(t.allocator);
+    defer t.allocator.free(off_schedule);
+    try t.expectError(error.InvalidReserve, Game.load(t.allocator, off_schedule));
+    g.world.queue.heap.items[0].tick -= 1;
+    const deer = &g.world.entities.rowsMut()[0].value;
+    try deer.walk.depart(deer.walk.cell - 1, 16);
+    deer.dx = 1;
+    const facing_back = try g.save(t.allocator);
+    defer t.allocator.free(facing_back);
+    try t.expectError(error.InvalidReserve, Game.load(t.allocator, facing_back));
+}
+
+test "retired slots in a full save never let an arrival exceed the save limit" {
+    const a = t.allocator;
+    var g = try Game.init(a);
+    defer g.deinit();
+    const pool = &g.world.entities;
+    while (pool.slots.items.len < reserve.limits.slots) {
+        const id = try pool.spawn(.{ .walk = .at(land.lodge), .goal = land.lodge });
+        const row = &pool.rowsMut()[pool.count() - 1];
+        row.id.generation = std.math.maxInt(u32);
+        pool.slots.items[id.slot].generation = row.id.generation;
+        _ = pool.remove(row.id);
+    }
+    const bytes = try g.save(a);
+    defer a.free(bytes);
+    var loaded = try Game.load(a, bytes);
+    defer loaded.deinit();
+    const before = loaded.guests();
+    for (0..23) |_| try loaded.step();
+    try t.expectEqual(before, loaded.guests());
+    try t.expectEqual(49, loaded.world.queue.peek().?.tick);
+    const after = try loaded.save(a);
+    defer a.free(after);
+    var restored = try Game.load(a, after);
+    defer restored.deinit();
+    try t.expectEqual(before, restored.guests());
+}
+
+test "the simulation tick runs without allocation after a restore" {
+    const a = t.allocator;
+    var g = try Game.init(a);
+    defer g.deinit();
+    const bytes = try g.save(a);
+    defer a.free(bytes);
+    var loaded = try Game.load(a, bytes);
+    defer loaded.deinit();
+    loaded.world.entities.allocator = .failing;
+    defer loaded.world.entities.allocator = a;
+    loaded.world.queue.allocator = .failing;
+    defer loaded.world.queue.allocator = a;
+    loaded.wildlife.buckets.allocator = .failing;
+    defer loaded.wildlife.buckets.allocator = a;
+    for (0..900) |_| try loaded.step();
+    try t.expectEqual(25, loaded.world.state.visits);
+    try t.expectEqual(22, loaded.world.state.sightings);
+    try t.expectEqual(759, loaded.world.state.funds);
+}

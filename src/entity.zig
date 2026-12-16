@@ -65,8 +65,16 @@ pub fn Pool(comptime T: type) type {
         }
 
         pub fn spawn(self: *Self, value: T) !Id {
+            return self.spawnBounded(value, none);
+        }
+
+        /// Keep the entire slot table within a save or host limit. Retired
+        /// slots count toward the limit. Reserve this many slots up front for
+        /// an allocation-free population between structural checkpoints.
+        pub fn spawnBounded(self: *Self, value: T, slot_limit: u32) !Id {
             const fresh = self.free == none;
-            if (fresh and self.slots.items.len == none) return error.PoolFull;
+            const n = self.slots.items.len;
+            if (n > slot_limit or (fresh and n == slot_limit)) return error.PoolFull;
             try self.dense.ensureUnusedCapacity(self.allocator, 1);
             const slot = if (fresh) @as(u32, @intCast(self.slots.items.len)) else self.free;
             const index: u32 = @intCast(self.count());
@@ -149,7 +157,27 @@ test "exhausted generations retire their slot" {
     pool.rowsMut()[0].id.generation = none;
     const last = pool.rows()[0].id;
     try t.expectEqual(5, pool.remove(last).?);
+    try t.expectError(error.PoolFull, pool.spawnBounded(7, 1));
     const next = try pool.spawn(6);
     try t.expect(next.slot != first.slot);
     try t.expect(pool.get(first) == null and pool.get(last) == null);
+}
+
+test "bounded spawn reuses vacant IDs without allocation, never exceeding the slot limit" {
+    var pool = Pool(u8).init(t.allocator);
+    defer pool.deinit();
+    try t.expectError(error.PoolFull, pool.spawnBounded(1, 0));
+    try pool.reserve(2);
+    pool.allocator = .failing;
+    defer pool.allocator = t.allocator;
+    const first = try pool.spawnBounded(11, 2);
+    const second = try pool.spawnBounded(12, 2);
+    try t.expectError(error.PoolFull, pool.spawnBounded(13, 2));
+    _ = pool.remove(first);
+    try t.expectError(error.PoolFull, pool.spawnBounded(13, 1));
+    const third = try pool.spawnBounded(13, 2);
+    try t.expectEqual(first.slot, third.slot);
+    try t.expectEqual(12, pool.get(second).?.*);
+    try t.expectEqual(13, pool.get(third).?.*);
+    try t.expect(pool.get(first) == null);
 }

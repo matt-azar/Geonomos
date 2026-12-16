@@ -1,6 +1,7 @@
 // Run after building the native and WebAssembly targets. No npm dependencies.
 import assert from 'node:assert/strict';
 import {readFileSync, writeFileSync} from 'node:fs';
+import {crc32} from 'node:zlib';
 
 const [wasm, nativePart, nativeFull, output, nativeReplay, outputReplay] = process.argv.slice(2);
 const {instance, module} = await WebAssembly.instantiate(readFileSync(wasm), {});
@@ -19,6 +20,17 @@ function restore(data, replay = false) {
 function errorName() {
     const text = new Uint8Array(w.memory.buffer, w.message(), 128);
     return new TextDecoder().decode(text.subarray(0, text.indexOf(0)));
+}
+
+// Rewrite the outer CRC so the semantic checks see the modified payload.
+// GEO1 has a 20-byte header. ALDR and ARPL v1 use a 29-byte clock.
+const clockBytes = 2 + 2 + 1 + 8 * 3;
+function rewrite(input, edit) {
+    const changed = Buffer.from(input);
+    edit(changed);
+    const header = crc32(changed.subarray(0, 16));
+    changed.writeUInt32LE(crc32(changed.subarray(20), header), 16);
+    return changed;
 }
 
 assert.equal(w.start(), 0);
@@ -46,6 +58,19 @@ if (output) writeFileSync(output, part);
 const damaged = Buffer.from(part);
 damaged[48] ^= 1;
 assert.equal(restore(damaged), -1);
+assert.equal(errorName(), 'BadChecksum');
+for (const [edit, reason] of [
+    [b => b.writeUInt16LE(0, 20), 'InvalidClock'],
+    [b => b.writeUInt16LE(4001, 22), 'InvalidReserve'],
+    [b => b.writeUInt8(2, 24), 'InvalidValue'],
+    [b => b.writeBigUInt64LE(121n, 33), 'InvalidReserve'],
+    [b => b.writeFloatLE(NaN, 20 + clockBytes + 8), 'InvalidReserve'],
+    [b => b.writeUInt8(255, 20 + clockBytes + 8 + 41 * 33 * 4), 'InvalidValue'],
+]) {
+    assert.equal(restore(rewrite(part, edit)), -1);
+    assert.equal(errorName(), reason);
+    assert.deepEqual(bytes(), part);
+}
 assert.deepEqual(bytes(), part);
 assert.equal(w.start(), 0);
 assert.equal(restore(readFileSync(nativePart)), 0);
@@ -110,6 +135,33 @@ corrupt[80] ^= 1;
 assert.equal(restore(corrupt, true), -1);
 assert.equal(w.replay_status(), 0);
 assert.deepEqual(bytes(), original);
+const finalClock = 32 + replay.readUInt32LE(28);
+const finalDigest = finalClock + clockBytes;
+const commandCount = finalDigest + 8;
+assert.equal(replay.readUInt32LE(commandCount), 2);
+for (const [edit, reason] of [
+    [b => b.writeBigUInt64LE(1n, 20), 'TickOrder'],
+    [b => b.writeUInt32LE(32769, commandCount), 'TooLarge'],
+    [b => b.writeUInt8(0, commandCount + 4 + 8 + 1), 'InvalidReplay'],
+    [b => b.writeUInt8(255, commandCount + 4 + 8 + 1), 'InvalidValue'],
+    [b => { b[b.length - 1] ^= 1; }, 'ReplayDiverged'],
+]) {
+    assert.equal(restore(rewrite(replay, edit), true), -1);
+    assert.equal(errorName(), reason);
+    assert.equal(w.replay_status(), 0);
+    assert.deepEqual(bytes(), original);
+}
+// The final fingerprint can only be checked after both edits and 900 ticks.
+// Discard the candidate, including all timing changes and construction.
+const diverged = rewrite(replay, b => { b[finalDigest] ^= 1; });
+assert.equal(restore(diverged, true), 0);
+assert.equal(w.fast_forward(), 0);
+assert.equal(w.ticks(), 600);
+assert.equal(w.fast_forward(), -1);
+assert.equal(errorName(), 'ReplayDiverged');
+assert.equal(w.replay_status(), 0);
+assert.deepEqual(bytes(), original);
+assert.equal(w.undos(), 0);
 assert.equal(restore(replay, true), 0);
 assert.equal(w.replay_status(), 1);
 assert.equal(w.replay_progress(), 0);

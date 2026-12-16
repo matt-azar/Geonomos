@@ -44,6 +44,7 @@ const ticket = try depot.scheduleAfter(12, .{ .worker = worker, .units = 5 });
 
 - The application chooses which fields belong to a world, an entity and an event. You can also use the typed `entity.Pool` and `events.Queue` separately.
 - An ID has a slot and a generation. Pass `id.key()` to the random stream. A removed entity's ID stops resolving, even if a new worker takes its slot. An exhausted generation retires the slot.
+- For bounded worlds, call `entities.reserve(limit)` after initialization or load and use `entities.spawnBounded(value, limit)`. This caps the entire slot table, including retired slots. The call reuses a free slot when possible and returns `PoolFull` if the world would exceed the limit. Use the same limit when saving.
 - Iterate `rows()` for reads or edit only the `value` in `rowsMut()`. Spawns and removals can invalidate pointers and change row order. Collect structural changes during a job and apply them afterward on the writer.
 - `scheduleAfter` returns a serial number. Use `queue.cancel(ticket)` for occasional cancellation. `popDue()` returns one due event at a time, earliest tick first and then earliest submission. Resolve its target through `entities.getMut` at delivery time. Scheduling a zero-delay event while draining the queue makes it eligible during that same tick.
 - When workers produce events, use a separate output slice for each chunk and pass those slices in chunk order to `queue.merge`. Each request specifies an absolute tick.

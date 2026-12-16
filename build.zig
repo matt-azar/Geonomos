@@ -18,6 +18,10 @@ pub fn build(b: *std.Build) void {
     });
     b.step("docs", "Generate searchable Zig API documentation").dependOn(&reference.step);
 
+    const replay = b.addSystemCommand(&.{"node"});
+    replay.addFileArg(b.path("tools/check-replay.mjs"));
+    replay.addArg("--check");
+    replay.addFileArg(b.path("tools/check-web.mjs"));
     inline for (.{
         .{ "reserve", "examples/reserve.zig", "run", "Simulate one day in a reserve" },
         .{ "crossing", "examples/crossing.zig", "crossing", "Plan a crossing through a flooded valley" },
@@ -45,6 +49,10 @@ pub fn build(b: *std.Build) void {
             b.installArtifact(program);
             tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = program.root_module })).step);
         }
+        if (comptime std.mem.eql(u8, spec[0], "orchard") or std.mem.eql(u8, spec[0], "valley")) {
+            replay.addArg("--" ++ spec[0]);
+            replay.addArtifactArg(program);
+        }
     }
 
     const wasm_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
@@ -67,6 +75,9 @@ pub fn build(b: *std.Build) void {
     wasm.export_memory = true;
     wasm.stack_size = 2 * 1024 * 1024;
     const web_wasm = b.addInstallFile(wasm.getEmittedBin(), "web/valley.wasm");
+    replay.addArg("--wasm");
+    replay.addFileArg(wasm.getEmittedBin());
+    b.step("check-replay", "Verify fixed native and WebAssembly saves and recordings with Node.js").dependOn(&replay.step);
     b.step("wasm", "Build the freestanding reserve for WebAssembly").dependOn(&web_wasm.step);
 
     const bundle = b.addSystemCommand(&.{"python3"});

@@ -14,7 +14,7 @@ The stream API provides `next()` for a 64-bit integer, `float()` for a fraction 
 
 - Add a small use case or test for new public behavior. Keep game rules and assets in the consuming project.
 - Run `zig fmt --check build.zig build.zig.zon src examples bench tools`, `zig build test` and `zig build run` with Zig 0.17.1.
-- Treat changes to reference outputs as replay compatibility changes. Explain how existing saves and simulations are affected before updating fixtures.
+- Run `zig build check-replay` with Node.js 22.2 or newer to compare the orchard and Alder Reach against the [reference digests](../tools/check-replay.mjs). Treat changes to reference outputs as replay compatibility changes. Explain how existing saves and simulations are affected before updating fixtures.
 - For performance work, run the release benchmark several times on the same hardware. Report the compiler, target, median time and checksum. Wall time varies by machine. The benchmark checks the result independently of timing.
 
 ## Running a simulation step

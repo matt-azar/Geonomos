@@ -59,7 +59,9 @@ Copying the map is inexpensive here. Large worlds can use the [editing APIs](wor
 
 ## Check host compatibility
 
-`zig build wasm` writes a freestanding WebAssembly module to `zig-out/web/valley.wasm`. It has no imports. After generating the files above, use Node.js 20 or newer for a cross-host check.
+Run `zig build check-replay` with Node.js 22.2 or newer. This builds both hosts and the orchard, exchanges files in a disposable directory, tests failed loads and compares six SHA-256 digests. This catches changes in both builds even if they still agree with each other. The [reference values](../tools/check-replay.mjs) describe the current v1 scenarios. Review the effect on existing saves and recordings before updating them.
+
+For a manual check, `zig build wasm` writes a freestanding WebAssembly module to `zig-out/web/valley.wasm`. It has no imports. After generating the files above, run the following commands.
 
 ```sh
 node tools/check-web.mjs zig-out/web/valley.wasm partial.geo full.geo web.geo walk.geor web.geor

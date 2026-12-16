@@ -106,6 +106,7 @@ fn wantsToGraze(seed: u64, animal_id: u64, tick: u64) bool {
 | --- | --- |
 | `zig build` | Install the headless example executables in `zig-out/bin` |
 | `zig build test` | Check the engine modules and examples |
+| `zig build check-replay` | Compare native and WebAssembly simulations with six reference hashes using Node.js 22.2+ |
 | `python3 tools/check-consumer.py --package` | Verify a fresh consumer and write `zig-out/geonomos.tar.gz` |
 | `zig build docs` | Generate the searchable Zig API reference in `zig-out/docs` |
 | `zig build web` | Package the reserve as a standalone HTML file and build its WebAssembly module |

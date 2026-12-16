@@ -10,8 +10,10 @@ const Id = geo.entity.Id;
 const Walker = geo.motion.Walker;
 
 pub const deer_count = 16;
-pub const max_guests = 36;
+pub const max_guests = 4 + 4 * land.max_towers;
 pub const hz = 15;
+const first_arrival = 23;
+const arrival_interval = 26;
 pub const limits = geo.snapshot.Limits{ .bytes = 32 * 1024, .slots = deer_count + max_guests, .events = 1 };
 pub const Agent = struct {
     deer: bool = false,
@@ -94,7 +96,7 @@ pub const Game = struct {
             const goal = if (j % 2 == 0) land.cell(13, 9) else land.cell(25, 12);
             _ = try world.entities.spawn(.{ .walk = .at(i), .goal = goal, .wait = @intCast(j) });
         }
-        _ = try world.scheduleAfter(23, .arrival);
+        _ = try world.scheduleAfter(first_arrival, .arrival);
         return open(a, world);
     }
 
@@ -119,7 +121,9 @@ pub const Game = struct {
             c.tick > std.math.maxInt(u64) - 1_000_000_000 or w.state.sightings > w.state.visits or
             w.queue.count() != 1 or w.queue.next_serial > std.math.maxInt(u64) - 1_000_000_000) return error.InvalidReserve;
         const event = w.queue.peek().?;
-        if (event.tick <= c.tick or event.tick - c.tick > 40) return error.InvalidReserve;
+        if (event.tick <= c.tick or event.tick - c.tick > arrival_interval or
+            w.queue.next_serial != event.serial + 1 or
+            event.tick != first_arrival + @as(u128, event.serial) * arrival_interval) return error.InvalidReserve;
         for (w.state.corners) |h| if (!std.math.isFinite(h) or h < -1.5 or h > 5) return error.InvalidReserve;
         var deer: usize = 0;
         for (w.entities.rows()) |row| {
@@ -127,10 +131,17 @@ pub const Game = struct {
             if (!agent.walk.valid(land.width, land.depth) or agent.goal >= land.count or
                 agent.wait > 120 or agent.walk.duration > 60 or (agent.wait != 0 and agent.walk.moving()) or
                 @abs(agent.dx) > 1 or @abs(agent.dz) > 1 or (agent.dx == 0 and agent.dz == 0)) return error.InvalidReserve;
+            if (agent.walk.moving()) {
+                const from = land.point(agent.walk.cell);
+                const to = land.point(agent.walk.target);
+                if (@as(i32, to.x) - from.x != agent.dx or @as(i32, to.z) - from.z != agent.dz or
+                    (agent.deer and agent.dx != 0 and agent.dz != 0)) return error.InvalidReserve;
+            }
             if (agent.deer) deer += 1 else if (agent.goal != land.lodge and w.state.tiles[agent.goal] != .lookout)
                 return error.InvalidReserve;
         }
         if (deer != deer_count) return error.InvalidReserve;
+        try w.entities.reserve(limits.slots);
         return open(a, w);
     }
 
@@ -263,12 +274,16 @@ pub const Game = struct {
         const w = &self.world;
         while (w.popDue()) |event| switch (event.value) {
             .arrival => {
-                if (self.guests() < 4 + 4 * self.paths.len) {
+                admit: {
+                    if (self.guests() >= 4 + 4 * self.paths.len) break :admit;
                     var r = geo.rng.at(w.seed, event.serial, w.clock.tick, 1);
                     const tower = self.paths.towers[@intCast(r.below(self.paths.len))];
-                    _ = try w.entities.spawn(.{ .walk = .at(land.lodge), .goal = tower });
+                    _ = w.entities.spawnBounded(.{ .walk = .at(land.lodge), .goal = tower }, limits.slots) catch |err| switch (err) {
+                        error.PoolFull => break :admit,
+                        else => return err,
+                    };
                 }
-                _ = try w.scheduleAfter(26, .arrival);
+                _ = try w.scheduleAfter(arrival_interval, .arrival);
             },
         };
 
