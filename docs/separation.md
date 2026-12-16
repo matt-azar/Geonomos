@@ -37,11 +37,11 @@ This optional script copies nine Zig files into a temporary directory and compil
 
 | Module | What the comparison covers | Remaining integration work |
 | --- | --- | --- |
-| Storage | One-row byte grid growth, shrinkage and independent snapshots | Host allocator and packed-array adapters |
+| Storage | One-row byte grid growth, shrinkage and independent snapshots | Check the game allocator and persistent packed-array ownership |
 | Jobs | Chunk IDs and row boundaries at six sizes, including empty and partial batches | Profile runtime scheduling and game event merges under load |
 | Spatial | 256 ordered radius queries over 2,048 entries, including outliers | Translate game-specific IDs and flags. Geonomos filters in double precision, so check borderline fractional distances |
 | Routing | 768 endpoint pairs on open and edited 32×32 grids, comparing every path cell and expansion count | Translate movement rules and handle blocked stationary origins at the adapter |
-| Terrain | 10,201 height samples over a 16×16 field including out-of-bounds positions | Mesh generation, editing tools and rendering |
+| Terrain | 10,201 height samples over a 16×16 field including out-of-bounds positions | Compare mesh and edit output and the cost of rendering on game data |
 
 The independent weighted routing test checks 640 results against exhaustive relaxation. None of these checks measure game frame time. Before replacing a subsystem, repeat the checks against the current game revision and compare seeded runs and timings in both game builds.
 
@@ -50,3 +50,31 @@ The independent weighted routing test checks 640 results against exhaustive rela
 The optional [traffic fixture](../tools/traffic.zig) translates terrain, buildings, bridges, automatic gates and hand-placed gates into generic weights and edge types. It compares legal steps at every cell and 1,800 searches (three modes, two map states, 300 pairs each) including blocked origins, water, road edits and barrier removal. Travel penalties rotate through 1, 12 and 1,000. Each result must match the ordered route and expansion count. The adapter enables a stationary path on a blocked cell for the game's same-origin convention. The library's default rejects a blocked origin.
 
 The [paired benchmark](performance.md) times all five systems separately. The integration decision still needs representative save data, edit patterns and end-to-end tests in the game when migration begins.
+
+## Exercise a downstream build
+
+Run these checks from a Geonomos checkout. The first runs in CI. The second also uses an installed 64-bit Godot 4.7 editor and a C toolchain through Zig.
+
+```sh
+python3 tools/check-consumer.py
+python3 tools/check-consumer.py --godot
+python3 tools/check-consumer.py --godot /path/to/godot --optimize safe
+```
+
+The [runner](../tools/check-consumer.py) creates a temporary directory inside `.zig-cache`. It packages the current contents of tracked files and runs `zig fetch --save` in a second Zig project. Its [build](../tools/consumer/build.zig) uses only the exported package module. This catches missing manifest paths and dependencies that would be invisible to tests run from inside the engine.
+
+The [consumer](../tools/consumer/probe.zig) borrows a 48 × 32 byte map and 49 × 33 float heights. It generates a deterministic crowd, builds a spatial index, computes tile weights in independent chunks and routes around a river. A road bit and the two crossings belong to this small test application. It compares reports from the four-worker CLI and a synchronous native entry point. Each report includes the number of cells, expansion count, full integer cost and every ordered path cell.
+
+| Map | Route cells | Expansions |
+| --- | ---: | ---: |
+| Both crossings open | 45 | 91 |
+| First crossing closed | 64 | 1,102 |
+| Remaining crossing flooded | 0 | 767 |
+
+### Optional Godot host
+
+The runner asks the installed editor for its GDExtension header, storage sizes and method hashes. It builds the [test adapter](../tools/consumer/adapter.c) and runs a headless editor import and [GDScript checks](../tools/consumer/verify.gd) in an isolated project. No generated bindings or Godot headers are required by Geonomos. The test borrows inputs from `PackedByteArray` and `PackedFloat32Array`, fills a Godot-owned `PackedInt32Array` and releases all temporaries before returning. Typed and dynamic calls both match the CLI. It checks unchanged inputs, independent results and rejection of short and non-finite input.
+
+**Host scope.** This fixture targets little-endian 64-bit editors. Local verification used Linux x86-64 and Godot 4.7.2. It explicitly lists its extension in the disposable project's `.godot/extension_list.cfg` before launching the editor. The extension therefore loads during startup. When that editor first discovered an exposed class during a cold file scan, it could abort at shutdown. A minimal class-only C extension reproduced the abort without any simulation or Zig code. Cold discovery remains unverified. The runner never changes another project's metadata.
+
+The adapter demonstrates the boundary only. Production bindings, project-specific flags, memory lifetimes across frames and application checksums still need validation in the consuming game. Keep gameplay and host lifecycle decisions in that application. Before migrating a system, compare the pinned package against the target revision and keep a rollback point.

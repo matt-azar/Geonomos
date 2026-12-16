@@ -26,6 +26,7 @@ jobs:
           zig fmt --check build.zig build.zig.zon src examples bench tools
           zig build
           zig build test --summary all
+          python3 tools/check-consumer.py
           zig build run
           zig build crossing
           zig-out/bin/orchard --ticks 600 --workers 1 --save "$RUNNER_TEMP/full.geo"

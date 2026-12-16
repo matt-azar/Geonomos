@@ -2,7 +2,7 @@
 
 Geonomos is an open-source 3D simulation and management game engine in development, written in Zig.
 
-**0.4.0-dev** includes a fixed-step simulation, stable entities, scheduled events, versioned saves, deterministic random streams, grids, jobs, spatial queries, pathfinding, terrain editing and 3D picking, instanced meshes, procedural animation and an optional WebGL 2 host. It runs headless with **Zig 0.17.1**.
+**0.4.0-dev** includes a fixed-step simulation, stable entities, scheduled events, versioned saves, deterministic random streams, grids, jobs, spatial queries, pathfinding, terrain editing, 3D picking, instanced meshes, procedural animation and an optional WebGL 2 host. It runs headless with **Zig 0.17.1**.
 
 ## Manage Alder Reach
 
@@ -102,11 +102,12 @@ fn wantsToGraze(seed: u64, animal_id: u64, tick: u64) bool {
 | --- | --- |
 | `zig build` | Install the headless example executables in `zig-out/bin` |
 | `zig build test` | Check the engine modules and examples |
+| `python3 tools/check-consumer.py` | Fetch the package into a fresh host project and compare standalone and native results |
 | `zig build web` | Package the reserve as a standalone HTML file and build its WebAssembly module |
 | `zig build valley` | Run the same world without graphics |
 | `zig build bench-routes -Doptimize=ReleaseFast` | Compare 1,024 paths with shared navigation |
 | `zig build bench -Doptimize=ReleaseFast` | Time 4,194,304 streams with one draw each and verify the checksum |
 
-See the [architecture and contribution guide](docs/architecture.md), [scene and animation guide](docs/scene.md) and [separation roadmap](docs/separation.md). The reserve is independent of Dinosaur Park. Integration with that game remains a separate step.
+See the [architecture and contribution guide](docs/architecture.md), [scene and animation guide](docs/scene.md) and [separation roadmap](docs/separation.md). The [optional Godot host check](docs/separation.md#optional-godot-host) uses an isolated GDExtension. The reserve is independent of Dinosaur Park. Integration with that game remains a separate step.
 
 [MIT License](LICENSE)

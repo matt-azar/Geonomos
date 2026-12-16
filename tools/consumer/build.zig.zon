@@ -1,0 +1,8 @@
+.{
+    .name = .consumer_probe,
+    .fingerprint = 0x1c33325d1e6b06b9,
+    .version = "0.0.0",
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{},
+    .paths = .{ "build.zig", "build.zig.zon", "probe.zig", "adapter.c", "host_api.h", "gdextension_interface.h" },
+}
