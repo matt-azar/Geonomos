@@ -108,6 +108,27 @@ pub const Field = struct {
         }
         return if (best.cost == absent) null else best;
     }
+
+    /// Copy the path implied by this field into caller storage, including
+    /// both endpoints. Reuse the returned path after map edits only if you
+    /// intentionally want the original route. On BufferTooSmall, the buffer
+    /// contains the prefix. An unreachable origin leaves the buffer alone.
+    pub fn trace(self: *const Field, from: usize, buffer: []u32) !?route.Path {
+        const first = try self.step(from) orelse return null;
+        var i: u32 = @intCast(from);
+        var link = first;
+        for (buffer, 0..) |*cell, n| {
+            cell.* = i;
+            if (i == first.goal) return .{ .cells = buffer[0 .. n + 1], .cost = first.cost };
+            i = link.next;
+            // Every successor is traversable, even when the origin is
+            // blocked. Positive movement costs guarantee a finite chain.
+            const next = self.steps.items[i];
+            std.debug.assert(next.goal == first.goal and next.cost < link.cost);
+            link = next;
+        }
+        return error.BufferTooSmall;
+    }
 };
 
 test "multi-source ties, blocked starts, stale fields and gated regions" {
@@ -118,14 +139,24 @@ test "multi-source ties, blocked starts, stale fields and gated regions" {
     try field.rebuild(&map, &.{ 8, 0, 8 }, .{});
     try t.expectEqual(0, (try field.step(4)).?.goal);
     try t.expectEqual(3, (try field.step(4)).?.next);
+    var buf: [5]u32 = @splat(100);
+    try t.expectError(error.BufferTooSmall, field.trace(4, buf[0..3]));
+    try t.expectEqualSlices(u32, &.{ 4, 3, 2, 100, 100 }, &buf);
+    try t.expectEqualSlices(u32, &.{ 4, 3, 2, 1, 0 }, (try field.trace(4, &buf)).?.cells);
+    try t.expectEqualSlices(u32, &.{8}, (try field.trace(8, buf[0..1])).?.cells);
     try map.setWeight(4, 0);
     try t.expectError(error.StaleField, field.step(3));
+    try t.expectError(error.StaleField, field.trace(4, &buf));
     try map.setEdge(5, 6, .gate);
     try field.rebuild(&map, &.{8}, .{ .leave_blocked = true });
     try t.expect(try field.step(4) == null);
     try field.rebuild(&map, &.{8}, .{ .gates = true, .leave_blocked = true });
     try t.expectEqual(4 * route.straight, (try field.step(4)).?.cost);
     try t.expect(try field.step(3) == null);
+    const path = (try field.trace(4, &buf)).?;
+    try t.expectEqual(4 * route.straight, path.cost);
+    try t.expect(try field.trace(3, &buf) == null);
+    try t.expectEqualSlices(u32, &.{ 4, 5, 6, 7, 8 }, path.cells);
     try t.expectError(error.BlockedDestination, field.rebuild(&map, &.{4}, .{}));
     try t.expectError(error.Unprepared, field.step(5));
 }
@@ -155,9 +186,19 @@ test "road-weighted A* and reverse field agree for every origin across mixed edi
             const path = try search.findWith(&map, from, 0, policy);
             const choice = try field.step(from);
             try t.expectEqual(path != null, choice != null);
+            var buf: [13 * 11]u32 = undefined;
+            const traced = try field.trace(from, &buf);
+            try t.expectEqual(path != null, traced != null);
             if (choice) |c| {
                 try t.expectEqual(path.?.cost, c.cost);
                 if (from != 0) try t.expect((try field.step(c.next)).?.cost < c.cost);
+                const cells = traced.?.cells;
+                try t.expectEqual(from, cells[0]);
+                try t.expectEqual(0, cells[cells.len - 1]);
+                try t.expectEqual(c.cost, traced.?.cost);
+                for (cells[1..], 0..) |next, i| {
+                    try t.expectEqual(next, (try field.step(cells[i])).?.next);
+                }
             }
         }
     }

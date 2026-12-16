@@ -70,4 +70,19 @@ if (try field.step(origin)) |move| {
 
 The field borrows the map at a stable address until rebuilt or deinitialized. A valid edit changes its revision. The next lookup returns `error.StaleField` until you rebuild. Unreachable origins return null. The reverse search charges each edge using its **forward destination** weight. An equal-cost tie goes to the lower destination ID, then the lower next cell. The result does not depend on destination list order.
 
+### Inspect a journey
+
+Use `trace` when you need the particular route that a crowd member will follow. It walks the existing field without allocating or launching a second search.
+
+```zig
+var buffer: [64 * 32]u32 = undefined;
+if (try field.trace(origin, &buffer)) |trip| {
+    drawRoute(trip.cells, trip.cost);
+}
+```
+
+The returned `route.Path` borrows the buffer and includes both endpoints. One slot per map cell is sufficient. A shorter slice can return `error.BufferTooSmall` after filling the prefix. No route returns null. After a map change, rebuild the field and request a new route. For motion already in progress, start the trace at the committed segment's target.
+
+In [Alder Reach](alder-reach.md#watch-a-journey), each guest's remaining duration includes any wait, the unfinished step and each later step at the guest's speed. This is separate from the path cost, which describes the agent's routing preferences.
+
 Run `zig build bench-routes -Doptimize=ReleaseFast` to compare the two approaches for 1,024 origins on one 96×96 map. The benchmark checks every result. Individual searches produce complete paths. The field computation returns next steps and costs for a shared destination. The timing includes construction of the field, and excludes map generation for both approaches.

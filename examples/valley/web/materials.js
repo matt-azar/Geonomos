@@ -50,6 +50,7 @@ const valleyMaterials = {
         vec4 shade() {
             if (tag == 2) return vec4(water(), 1.);
             if (tag == 6) return vec4(pigment, .34);
+            if (tag == 8) return vec4(pigment, .97);
             if (tag == 4 || tag == 5) {
                 vec2 uv = abs(fract(surface.xz) - .5);
                 float line = smoothstep(.438, .469, max(uv.x,uv.y));

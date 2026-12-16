@@ -80,5 +80,8 @@ A stationary camera reuses the opaque landscape's color and depth. The river, vi
 | 16 | The material changes with time |
 | 32 | Draw both sides of a face |
 | 64 | Omit small scenery in preview mode |
+| 128 | Allow a cutaway through opaque static scenery while following a subject |
+
+To follow a subject, position the camera center at its body and pass a positive radius in world units as the fourth argument of `renderer.draw(camera, time, preview, radius)`. Foreground fragments of flagged batches fade through a dithered edge. The terrain, unflagged meshes and shadow map remain intact. Returning the radius to zero restores the normal view even if the camera is stationary. [Alder Reach](alder-reach.md#watch-a-journey) uses the same interpolated transform for models, picking and tracking. The optional `onPan` callback on `GeoOrbit` lets the host release tracking on manual movement.
 
 The host declares the material behavior, camera controls, audio events and file actions. The standalone Zig module has no browser dependencies.

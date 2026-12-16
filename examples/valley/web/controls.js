@@ -37,6 +37,7 @@ const dollars = n => '$' + (n >>> 0).toLocaleString('en-US');
 const icon = name => '<svg aria-hidden="true"><use href="#i-' + name + '"/></svg>';
 let w, orbit, renderer, camera, audio, stream;
 let tool = 0, origin = -1, inspected = -1, lastPreview = '';
+let observing = false, following = false;
 let pointer = null, undoButton, toastTimer, confirmAction, wasComplete;
 let changed = true, lost = false, live = false, sound = false;
 let nextBird = 0;
@@ -100,7 +101,7 @@ function leave() {
     origin = -1;
     lastPreview = '';
     el('price').hidden = true;
-    w.select(0, -1, -1);
+    if (inspected < 0) w.select(0, -1, -1);
     changed = true;
 }
 function endpoints(cell) {
@@ -148,25 +149,104 @@ function undo() {
 }
 function closeDetails() {
     inspected = -1;
+    observing = false;
+    setFollow(false);
+    el('pin').toggleAttribute('hidden',true);
     el('details').hidden = true;
     if (tool === 0) leave();
 }
 function inspect(x, y) {
-    const i = pick(x, y, true);
     closeDetails();
+    const i = pick(x, y, true);
     if (i < 0) return;
+    openDetails(i);
+}
+function nextActor(deer) {
+    if (tool !== 0) choose(0);
+    const i = w.observe_next(Number(deer));
+    if (i < 0) return toast(deer ? 'No deer nearby' : 'No guests in the reserve');
+    openDetails(i);
+}
+function openDetails(i) {
     inspected = i;
-    w.select(0, i, i);
+    observing = !!w.observe();
+    if (!observing) w.select(0, i, i);
+    el('follow').hidden = !observing;
+    el('details').classList.toggle('tracking', observing);
     changed = true;
     el('details').hidden = false;
     details();
 }
+function setFollow(value) {
+    following = observing && value;
+    const button = el('follow');
+    button.setAttribute('aria-pressed', String(following));
+    button.querySelector('span').textContent = following ? 'Following' : 'Follow';
+    button.title = following ? 'Release the camera (F)' : 'Follow with the camera (F)';
+    if (following) {
+        orbit.span = Math.min(orbit.span, mobile() ? 8 : 6.8);
+        orbit.clamp();
+    }
+    changed = true;
+}
+function home() {
+    setFollow(false);
+    orbit.reset();
+}
+// The Wasm observation is borrowed only until the next engine call.
+function observeFrame() {
+    const p = w.observe();
+    if (!p) {
+        closeDetails();
+        toast('Your guest has left the reserve');
+        return;
+    }
+    const [x,y,z] = new Float32Array(w.memory.buffer, p, 3);
+    const deer = new Uint32Array(w.memory.buffer, p + 12, 1)[0];
+    const height = y + (deer ? .48 : .36);
+    if (following && (orbit.x !== x || orbit.y !== height || orbit.z !== z)) {
+        Object.assign(orbit, {x, y:height, z});
+        orbit.clamp();
+    }
+    return [x, height, z, deer];
+}
+function movePin([x,y,z,deer]) {
+    const c = camera, dx = x-c[0], dy = y-c[1], dz = z-c[2];
+    const u = (dx*c[3]+dy*c[4]+dz*c[5])/c[12];
+    const v = (dx*c[6]+dy*c[7]+dz*c[8])/c[13];
+    const px = (1+u)*scene.clientWidth/2;
+    const lift = (deer ? .78 : .56) * scene.clientHeight / orbit.span;
+    const py = (1-v)*scene.clientHeight/2 - lift - 4;
+    const pin = el('pin');
+    pin.style.transform = 'translate(' + px + 'px,' + py + 'px)';
+    pin.toggleAttribute('hidden', px < 0 || px > scene.clientWidth || py < 0 || py > scene.clientHeight);
+}
+function coordinates(i) {
+    return (i % w.map_width() + 1) + ', ' + (Math.floor(i / w.map_width()) + 1);
+}
 function details() {
     if (inspected < 0) return;
+    if (observing) {
+        const p = w.observe();
+        if (!p) return;
+        const [deer,moving,cell,goal,wait,remaining] = new Uint32Array(w.memory.buffer, p+12, 6);
+        inspected = cell;
+        if (deer) {
+            text('place-name', moving ? 'Deer · Roaming' : 'Deer · Resting');
+            text('place-info', 'Home range centered at ' + coordinates(goal));
+        } else {
+            const returning = w.tile(goal) === 5;
+            const name = returning ? 'Ranger lodge' : 'Lookout ' + coordinates(goal);
+            const action = returning ? (wait > 0 ? 'At the lookout' : 'Returning') : 'On the way';
+            text('place-name', 'Guest · ' + action);
+            text('place-info', name + ' in ' + Math.ceil(remaining / 15) + ' s');
+        }
+        return;
+    }
     const n = w.deer_near(inspected), tile = w.tile(inspected);
     const kind = ['Meadow', 'Woodland', 'Walking trail', 'Footbridge', 'Lookout', 'Ranger lodge'][tile];
     text('place-name', (tile === 0 && w.wet(inspected) ? 'River' : kind) + '  ·  ' +
-        (inspected % w.map_width() + 1) + ', ' + (Math.floor(inspected / w.map_width()) + 1));
+        coordinates(inspected));
     const note = [
         w.wet(inspected) ? 'Use Bridge for a crossing.' : 'Plant trees or lay a trail here.',
         'Deer favor wooded cells.', 'Connect lookouts to the lodge.',

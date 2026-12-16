@@ -223,6 +223,16 @@ pub const Display = struct {
         return v(x, h + 0.038, z);
     }
 
+    /// Picking, the camera target and the model share this interpolated
+    /// frame, including the offset when guests pass each other on a path.
+    pub fn pose(g: *const Game, a: reserve.Agent, id: u32) Frame {
+        const alpha: f32 = @floatCast(g.world.clock.alpha());
+        const angle = std.math.atan2(f(a.dx), f(a.dz));
+        const base = Frame.at(a.position(&g.world.state, alpha)).yaw(angle);
+        if (a.deer) return base;
+        return base.translated(v(if (id % 2 == 0) 0.102 else -0.102, 0.044, 0)).uniform(0.88 + f(id % 5) * 0.05);
+    }
+
     pub fn animate(self: *Display, g: *const Game) !void {
         for (self.batches[Kind.dynamic..@backingInt(Kind.marker)]) |*group| group.reset();
         const clock = g.world.clock;
@@ -232,10 +242,9 @@ pub const Display = struct {
             const agent = row.value;
             const id = row.id.slot;
             const w = agent.walk;
-            const angle = std.math.atan2(f(agent.dx), f(agent.dz));
             const progress = if (w.moving()) (f(w.elapsed) + alpha) / f(w.duration) else 0;
             const moving = @min(1.0, @min(progress, 1 - progress) * 12);
-            const base = Frame.at(agent.position(&g.world.state, alpha)).yaw(angle);
+            const base = pose(g, agent, id);
             if (agent.deer) {
                 try self.deer(base, g.world.state.field(), id, seconds, progress, moving);
             } else {
@@ -244,12 +253,11 @@ pub const Display = struct {
         }
     }
 
-    fn guest(self: *Display, basis: Frame, id: u32, time: f32, progress: f32, moving: f32) !void {
+    fn guest(self: *Display, base: Frame, id: u32, time: f32, progress: f32, moving: f32) !void {
         const palette = [_]u24{ 0xff6831, 0xfab435, 0x4ebace, 0x486bbb, 0xeb4867, 0xf8efca, 0x8965be };
         const tint = rgb(palette[id % palette.len]);
         const cycle = @sin(progress * 4 * pi);
         const stride = cycle * 0.55 * moving;
-        const base = basis.translated(v(if (id % 2 == 0) 0.102 else -0.102, 0.044, 0)).uniform(0.88 + f(id % 5) * 0.05);
         try self.place(.shadow, base.scaled(v(0.45, 1, 0.34)), .white);
         const hip = base.translated(v(0, 0.244 - 0.016 * cycle * cycle * moving, 0));
         try self.place(.jacket, hip, tint);
@@ -289,10 +297,70 @@ pub const Display = struct {
             const foot = try geo.animation.gait(phase, 0.5, 0.108, 0.59);
             var goal = base.point(v(x, 0, z + foot.forward * moving));
             goal.y = surface(field, goal.x, goal.z) + foot.height * moving * size;
-            const pose = try geo.animation.twoBone(start, goal, basis.z.scale(pair), 0.194 * size, 0.224 * size);
-            try self.place(.thigh, leg(start, pose.joint, basis.x, size, 0.19), tint);
-            try self.place(.shin, leg(pose.joint, pose.end, basis.x, size, 0.224), tint);
+            const leg_pose = try geo.animation.twoBone(start, goal, basis.z.scale(pair), 0.194 * size, 0.224 * size);
+            try self.place(.thigh, leg(start, leg_pose.joint, basis.x, size, 0.19), tint);
+            try self.place(.shin, leg(leg_pose.joint, leg_pose.end, basis.x, size, 0.224), tint);
         };
+    }
+
+    fn ink(color: u24) Color {
+        return rgb(color).tagged(@backingInt(models.Material.route));
+    }
+
+    /// A contrasting edge keeps the dots visible over light trails, grass
+    /// and timber. Both rings use the same winding, viewed from above.
+    fn halo(m: *Mesh, field: geo.terrain.HeightField, p: Vec3, inner: f32, outer: f32, color: Color, sides: usize) !void {
+        var prev = v(1, 0, 0);
+        for (1..sides + 1) |i| {
+            const theta = 2 * pi * f(i) / f(sides);
+            const next = v(@cos(theta), 0, -@sin(theta));
+            const a = raised(field, p.plus(prev.scale(outer)));
+            const b = raised(field, p.plus(next.scale(outer)));
+            if (inner == 0) {
+                try m.triangle(p, a, b, color);
+            } else try m.quad(a, b, raised(field, p.plus(next.scale(inner))), raised(field, p.plus(prev.scale(inner))), color);
+            prev = next;
+        }
+    }
+
+    fn raised(field: geo.terrain.HeightField, p: Vec3) Vec3 {
+        return v(p.x, @max(p.y, surface(field, p.x, p.z) + 0.09), p.z);
+    }
+
+    pub fn follow(self: *Display, g: *const Game, id: geo.entity.Id) !void {
+        const b = self.get(.marker);
+        const m = &b.mesh;
+        m.clear();
+        b.reset();
+        const agent = g.world.entities.get(id) orelse return;
+        try b.place(.identity, .white);
+        const s = &g.world.state;
+        const p = pose(g, agent.*, id.slot).pos.plus(v(0, 0.096, 0));
+        const field = s.field();
+        const radius: f32 = if (agent.deer) 0.55 else 0.39;
+        const cream = ink(0xfff6d7);
+        const green = ink(0x005e54);
+        try halo(m, field, p, radius - 0.12, radius - 0.08, cream, 32);
+        try halo(m, field, p, radius - 0.08, radius, green, 32);
+        try halo(m, field, p, radius, radius + 0.035, cream, 32);
+
+        var buffer: [land.count]u32 = undefined;
+        const trip = try g.journey(id, &buffer) orelse return;
+        for (trip.cells, 0..) |cell, i| {
+            const at = land.center(cell).plus(v(0, s.floor(cell) + 0.115, 0));
+            if (at.minus(p).length() > radius + 0.14) {
+                try halo(m, field, at, 0, 0.082, green, 12);
+                try halo(m, field, at, 0.082, 0.119, cream, 12);
+            }
+            if (i == 0) continue;
+            const from = trip.cells[i - 1];
+            var mid = land.center(cell).plus(land.center(from)).scale(0.5);
+            mid.y = 0.115 + if (s.tiles[from] == .bridge or s.tiles[cell] == .bridge)
+                @as(f32, land.deck_height)
+            else
+                surface(field, mid.x, mid.z);
+            if (mid.minus(p).length() > radius + 0.09) try halo(m, field, mid, 0, 0.058, green, 9);
+        }
     }
 
     /// Selection is a separate mesh. Showing or cancelling a preview never
@@ -347,6 +415,13 @@ test "rendering a populated landscape at several times does not affect a save" {
         _ = try g.build(cmd, false);
         try d.mark(&g, cmd, true);
         try t.expect(d.get(.marker).mesh.vertices.items.len >= 18);
+        const guest_id = g.world.entities.rows()[reserve.deer_count].id;
+        try d.follow(&g, guest_id);
+        try t.expect(d.get(.marker).mesh.vertices.items.len > 32 * 3 * 6);
+        try d.follow(&g, g.world.entities.rows()[0].id);
+        try t.expectEqual(32 * 3 * 6, d.get(.marker).mesh.vertices.items.len);
+        try d.follow(&g, .{ .slot = guest_id.slot, .generation = 0 });
+        try t.expectEqual(0, d.get(.marker).mesh.vertices.items.len);
         try t.expectEqual(reserve.deer_count * 4, d.get(.shin).instances.items.len);
         try t.expectEqual(g.guests(), d.get(.jacket).instances.items.len);
         try t.expectEqual(g.paths.len, d.get(.tower).instances.items.len);

@@ -162,6 +162,7 @@ function wireMenus() {
         close.onclick = () => close.closest('dialog').close();
     }
     el('details').querySelector('.close').onclick = closeDetails;
+    el('follow').onclick = () => setFollow(!following);
     el('accept').onclick = async () => {
         el('confirm').close();
         try { await confirmAction(); }
@@ -226,7 +227,10 @@ function shortcuts(e) {
     switch (e.code) {
         case 'Space': e.preventDefault(); pause(); break;
         case 'Escape': if (replay) exitReplay(); else choose(0); break;
-        case 'Home': e.preventDefault(); orbit.reset(); break;
+        case 'Home': e.preventDefault(); home(); break;
+        case 'KeyV': nextActor(false); break;
+        case 'KeyB': nextActor(true); break;
+        case 'KeyF': if (observing) setFollow(!following); break;
         case 'Equal': case 'NumpadAdd': orbit.zoom(.8); break;
         case 'Minus': case 'NumpadSubtract': orbit.zoom(1.25); break;
         case 'KeyM': toggleSound(); break;
@@ -240,8 +244,6 @@ function draw(t) {
     previous = t;
     if (!enabled() || document.hidden) return;
     orbit.tick(dt);
-    const moved = orbit.dirty;
-    syncCamera();
     const active = skipping || w.time_scale() !== 0;
     if (active) {
         const watching = w.replay_status() === 1;
@@ -257,6 +259,10 @@ function draw(t) {
             refresh();
         }
     }
+    const target = observing && observeFrame();
+    const moved = orbit.dirty;
+    syncCamera();
+    if (target) movePin(target);
     const update = t - lastRefresh >= 190;
     if (tool && pointer && (moved || update && active)) hover(pointer.x, pointer.y, update);
     if (update) {
@@ -278,7 +284,7 @@ function draw(t) {
             renderer.currentCamera = camera;
         }
         wasPreview = slowHost && moved && renderer.cachedView !== undefined && orbit.mode !== 'edit';
-        renderer.draw(camera, w.sim_seconds(), wasPreview);
+        renderer.draw(camera, w.sim_seconds(), wasPreview, following ? 1.08 : 0);
         changed = false;
     }
 }
@@ -303,6 +309,7 @@ async function start() {
         }),
         minSpan:4, maxSpan:36, width:w.map_width(), depth:w.map_depth(), enabled,
         editing:() => tool !== 0, hover, leave,
+        onPan:() => { if (following) setFollow(false); },
         begin:(x, y) => { origin = pick(x,y); hover(x,y); },
         drag:hover, end:place, tap:inspect,
     });
@@ -315,7 +322,7 @@ async function start() {
     el('closer').onclick = () => orbit.zoom(.8);
     el('farther').onclick = () => orbit.zoom(1.25);
     el('north').onclick = () => { orbit.yaw = 0; orbit.clamp(); };
-    el('home').onclick = () => orbit.reset();
+    el('home').onclick = home;
     window.addEventListener('keydown', shortcuts);
     window.addEventListener('resize', resize);
     document.addEventListener('visibilitychange', () => {

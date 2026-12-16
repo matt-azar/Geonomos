@@ -38,9 +38,20 @@ pub const Agent = struct {
         const i = self.walk.cell;
         self.dx = @intCast(@as(i32, @intCast(next % land.width)) - @as(i32, @intCast(i % land.width)));
         self.dz = @intCast(@as(i32, @intCast(next / land.width)) - @as(i32, @intCast(i / land.width)));
-        try self.walk.depart(next, if (self.dx != 0 and self.dz != 0) travel * 14 / 10 else travel);
+        try self.walk.depart(next, duration(i, next, travel));
     }
 };
+
+fn duration(from: u32, to: u32, travel: u16) u16 {
+    const diagonal = from % land.width != to % land.width and from / land.width != to / land.width;
+    return if (diagonal) travel * 14 / 10 else travel;
+}
+
+fn pace(id: Id) u16 {
+    return @intCast(10 + id.slot % 4);
+}
+
+pub const Journey = struct { cells: []const u32, ticks: u32 };
 
 const Event = enum(u8) { arrival };
 pub const World = geo.World(land.State, Agent, Event, .{ .name = "ALDR".*, .version = 1 });
@@ -241,6 +252,20 @@ pub const Game = struct {
         if (dest != agent.walk.cell) try agent.leave(dest, @intCast(16 + r.below(10))) else agent.wait = 20;
     }
 
+    /// The active segment is already committed. Trace the rest from its
+    /// endpoint using the latest field, including time spent at a lookout.
+    pub fn journey(self: *const Game, id: Id, cells: []u32) !?Journey {
+        const a = self.world.entities.get(id) orelse return null;
+        if (a.deer) return null;
+        const field = self.paths.destination(a.goal).?;
+        const path = (try field.trace(a.walk.target, cells)).?;
+        // A stationary guest first spends a tick deciding to leave. A
+        // moving guest departs the next cell on the same tick it arrives.
+        var ticks: u32 = if (a.walk.moving()) a.walk.duration - a.walk.elapsed else a.wait + 1;
+        for (path.cells[1..], 0..) |to, i| ticks += duration(path.cells[i], to, pace(id));
+        return .{ .cells = path.cells, .ticks = ticks };
+    }
+
     fn visit(self: *Game, a: *Agent, id: Id) !bool {
         const i = a.walk.cell;
         if (i == a.goal) {
@@ -256,7 +281,7 @@ pub const Game = struct {
         }
         const field = self.paths.destination(a.goal).?;
         const to = (try field.step(i)).?.next;
-        try a.leave(to, @intCast(10 + id.slot % 4));
+        try a.leave(to, pace(id));
         return false;
     }
 

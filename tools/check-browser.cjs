@@ -66,8 +66,67 @@ async function documentation(browser) {
     await page.close();
 }
 
+async function tracking(p, touch) {
+    // Freeze the initial visitor on the bridge so these are actual taps on
+    // the model at a reproducible location even on a slow graphics device.
+    const reset = () => p.evaluate(() => {
+        if (w.start() !== 0) throw Error(errorName());
+        resetView();
+        setSpeed(0);
+        return Array.from(snapshot());
+    });
+    const initial = await reset();
+    const at = await point(p,18,17,.38);
+    if (touch) await p.touchscreen.tap(...at);
+    else await p.mouse.click(...at);
+    await p.locator('#follow').waitFor({timeout:5000});
+    assert.match(await p.locator('#place-name').textContent(), /Guest/);
+    assert.match(await p.locator('#place-info').textContent(), /Lookout 26, 13 in \d+ s/);
+    if (touch) await p.tap('#follow');
+    else await p.keyboard.press('f');
+    await p.waitForFunction(() => following && renderer.cachedRadius > 0);
+    assert.ok(await p.locator('#pin').isVisible());
+    assert.ok(await p.evaluate(() => orbit.span <= 8));
+    const start = await p.evaluate(() => orbit.x);
+    assert.deepEqual(await p.evaluate(() => Array.from(snapshot())), initial);
+    await p.evaluate(() => {
+        for (let i = 0; i < 20; ++i) if (w.step() !== 0) throw Error(errorName());
+        changed = true;
+        refresh();
+    });
+    await p.waitForFunction(x => following && orbit.x !== x, start);
+    await p.locator('#follow').click();
+    await p.waitForFunction(() => !following && renderer.cachedRadius === 0);
+    if (!touch) {
+        const before = await p.evaluate(() => Array.from(snapshot()));
+        await p.keyboard.press('b');
+        await p.keyboard.press('b');
+        assert.match(await p.locator('#place-name').textContent(), /Deer/);
+        await p.locator('#follow').click();
+        await p.waitForFunction(() => following && renderer.cachedRadius > 0);
+        await p.mouse.move(620,390);
+        await p.mouse.down();
+        await p.mouse.move(685,410,{steps:3});
+        await p.mouse.up();
+        assert.equal(await p.evaluate(() => following), false);
+        assert.deepEqual(await p.evaluate(() => Array.from(snapshot())), before);
+        await p.keyboard.press('v');
+        await p.keyboard.press('f');
+        assert.ok(await p.evaluate(() => following));
+        await p.evaluate(() => {
+            for (let i = 0; i < 900; ++i) if (w.step() !== 0) throw Error(errorName());
+            changed = true;
+        });
+        await p.waitForFunction(() => !following && !observing && el('details').hidden);
+        assert.equal(await p.evaluate(() => w.observe()), 0);
+    }
+    await reset();
+    console.log((touch ? 'Touch' : 'Desktop') + ' visitor inspection, route and camera tracking passed.');
+}
+
 async function desktop(browser) {
     const p = await open(browser, 1280, 800);
+    await tracking(p, false);
     const click = id => p.locator('#' + id).click();
     const tool = id => p.locator('[data-tool="' + id + '"]').click();
     const cell = async (x,z,h) => p.mouse.click(...await point(p,x,z,h));
@@ -271,6 +330,7 @@ async function layout(p) {
 
 async function phone(browser) {
     const p = await open(browser, 390, 844, true);
+    await tracking(p, true);
     await p.tap('[data-tool="2"]');
     await p.touchscreen.tap(...await point(p,17,18));
     assert.equal(await p.evaluate(()=>w.tile(18*40+17)), 3);

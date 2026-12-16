@@ -82,6 +82,8 @@ Try building the expansion above. Select **Trail** and drag south from the exist
 | Action | Mouse and keyboard | Touch |
 | --- | --- | --- |
 | Inspect a structure or cell | Click in Inspect mode | Tap |
+| Inspect a guest or deer | Click, or press V for the next visitor and B for the next deer | Tap the guest or deer |
+| Follow the selection | F or Follow | Tap Follow |
 | Select tool | Toolbar or keys 1–8 | Toolbar |
 | Trail, trees or clearing | Drag with the tool | Drag with one finger |
 | Bridge, tower or brush | Click | Tap |
@@ -96,6 +98,12 @@ Try building the expansion above. Select **Trail** and drag south from the exist
 The normal pace is 15 ticks per second, with 1,800 ticks per displayed day. The menu and hidden tabs freeze the host clock. The browser accepts up to one second of elapsed time per frame to avoid unbounded catch-up after a stall. A pause and speed setting are stored in the checkpoint. The CLI advances an explicit number of ticks even if the browser was paused.
 
 Quick save uses a single local browser slot. Browsers can restrict storage on local files. Use **Download save** to keep an independent copy, transfer to another browser or run `zig build valley -- --load alder-reach-900.geo --ticks 900` with your actual filename. **Open save or replay** also accepts CLI checkpoints. Audio is opt-in. No personal data or saves leave the device.
+
+### Watch a journey
+
+Choose **Inspect** and tap a guest crossing the river. The dots mark the [route](navigation.md#inspect-a-journey) from the guest's next cell. The panel shows the destination and remaining **simulation** seconds, rounded up. A visitor who has reached a lookout pauses to enjoy the view. This stop counts toward the estimated time back to the lodge. Selecting a deer shows its home range instead.
+
+**Follow** centers the camera on the selected guest or deer. Zoom and orbit still work. Near the center, a [cutaway](scene.md#send-a-scene-to-a-browser) reveals the subject behind trees or buildings. Pan to release the camera and keep the details open. When a guest leaves the reserve the selection stops, even if a new guest takes the same slot. You can use these controls during replay without changing the recording.
 
 ### Browser checks
 

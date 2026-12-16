@@ -14,7 +14,7 @@ Build a playable, offline nature reserve with Zig 0.17.1 and Python 3.
 zig build web
 ```
 
-Open `zig-out/web/alder-reach.html` in a browser with WebGL 2. Extend a trail, place a lookout and watch guests follow the new route. Drag with Inspect to pan, right-drag to orbit and scroll to zoom. The flag opens the field guide. You can [record and replay](docs/alder-reach.md#replay-a-session) your decisions in either the browser or the headless simulator.
+Open `zig-out/web/alder-reach.html` in a browser with WebGL 2. Extend a trail, place a lookout and click a guest to [follow their journey](docs/alder-reach.md#watch-a-journey). Drag with Inspect to pan, right-drag to orbit and scroll to zoom. The flag opens the field guide. You can [record and replay](docs/alder-reach.md#replay-a-session) your decisions in either the browser or the headless simulator.
 
 ### Compare two layouts
 

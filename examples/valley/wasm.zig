@@ -15,6 +15,12 @@ var transfer: [recording.limits.bytes]u8 = undefined;
 var revision: u32 = 0;
 var camera: geo.geometry.Camera = undefined;
 var has_view = false;
+var subject: ?geo.entity.Id = null;
+
+fn unselect() void {
+    selection = null;
+    subject = null;
+}
 
 fn fail(e: anyerror) i32 {
     last_error = @errorName(e);
@@ -38,7 +44,7 @@ export fn io_capacity() u32 {
 fn replace(next: recording.Session) i32 {
     if (instance) |*current| current.deinit();
     instance = next;
-    selection = null;
+    unselect();
     revision +%= 1;
     return 0;
 }
@@ -112,7 +118,7 @@ export fn edit(tool: u32, start_cell: u32, end_cell: u32, commit: u32) i32 {
     };
     const price = instance.?.build(cmd, commit != 0) catch |e| return fail(e);
     revision +%= commit;
-    if (commit != 0) selection = null;
+    if (commit != 0) unselect();
     return @intCast(price);
 }
 
@@ -120,7 +126,7 @@ export fn undo() i32 {
     if (instance == null) return fail(error.NotStarted);
     if (playback != null) return fail(error.InReplay);
     const price = instance.?.undo() catch |e| return fail(e);
-    selection = null;
+    unselect();
     revision +%= 1;
     return @intCast(price);
 }
@@ -215,7 +221,8 @@ var uploads: [Kind.count]Upload = undefined;
 // A descriptor borrows both slices until the next mutating call. Flags:
 // 1 = dynamic instances, 2 = dynamic mesh, 4 = blend,
 // 8 = skip shadow pass, 16 = material changes with time,
-// 32 = two-sided, 64 = small detail omitted in preview mode.
+// 32 = two-sided, 64 = small detail omitted in preview mode,
+// 128 = foreground may be cut away around a followed subject.
 const Upload = extern struct {
     vertices: [*]const geo.scene.Vertex,
     vertex_count: usize,
@@ -225,7 +232,7 @@ const Upload = extern struct {
 };
 
 export fn select(tool: u32, from: u32, to: u32) i32 {
-    selection = null;
+    unselect();
     if (from >= land.count or to >= land.count) return 0;
     if (tool > 255) return fail(error.InvalidCommand);
     const kind = std.enums.fromInt(editor.Tool, @as(u8, @intCast(tool))) orelse return fail(error.InvalidCommand);
@@ -256,7 +263,9 @@ export fn frame() ?[*]const Upload {
 fn draw(d: *Display) !void {
     try d.landscape(&game().world.state, revision);
     try d.animate(game());
-    try d.mark(game(), selection, allowed);
+    if (subject) |id| {
+        try d.follow(game(), id);
+    } else try d.mark(game(), selection, allowed);
     for (&d.batches, &uploads, 0..) |*b, *out, i| {
         const kind = std.enums.fromInt(Kind, i).?;
         const vertices = b.mesh.vertices.items;
@@ -272,7 +281,8 @@ fn draw(d: *Display) !void {
                 .water => 8 | 16,
                 .grass, .flowers, .rushes => 8 | 32 | 64,
                 .trail => 8,
-                .tower, .cabin, .sign => 32,
+                .tower, .cabin, .sign => 32 | 128,
+                .fir, .alder, .rock => 128,
                 else => if (i >= Kind.dynamic) 1 else 0,
             },
         };
@@ -286,8 +296,9 @@ export fn sim_seconds() f32 {
 }
 
 export fn inspect(x: f32, y: f32) i32 {
+    unselect();
     var cell = pick(x, y);
-    if (!has_view or instance == null) return cell;
+    if (!has_view or instance == null or !std.math.isFinite(x) or !std.math.isFinite(y)) return cell;
     const ray = camera.ray(x, y, 100);
     const s = &game().world.state;
     var nearest: f32 = if (s.field().pick(ray)) |hit| hit.t else std.math.inf(f32);
@@ -302,7 +313,73 @@ export fn inspect(x: f32, y: f32) i32 {
             cell = @intCast(i);
         }
     }
+    for (game().world.entities.rows()) |row| {
+        const basis = Display.pose(game(), row.value, row.id.slot);
+        const inverse = basis.inverse() orelse continue;
+        const bounds: geo.geometry.Bounds = if (row.value.deer)
+            .{ .min = .init(-0.24, 0, -0.42), .max = .init(0.24, 0.96, 0.58) }
+        else
+            .{ .min = .init(-0.23, 0, -0.20), .max = .init(0.23, 0.76, 0.20) };
+        const hit = bounds.intersect(inverse.ray(ray)) orelse continue;
+        if (hit < nearest) {
+            nearest = hit;
+            cell = @intCast(row.value.walk.cell);
+            subject = row.id;
+        }
+    }
     return cell;
+}
+
+/// Select the next guest or deer in stable slot order. Retain the generation
+/// in Zig so a departing guest cannot silently switch the camera to a new one.
+export fn observe_next(deer: u32) i32 {
+    if (instance == null or deer > 1) return -1;
+    const after = if (subject) |id| id.slot + 1 else 0;
+    var first: ?geo.entity.Id = null;
+    var next: ?geo.entity.Id = null;
+    for (game().world.entities.rows()) |row| {
+        if (row.value.deer != (deer != 0)) continue;
+        if (first == null or row.id.slot < first.?.slot) first = row.id;
+        if (row.id.slot >= after and (next == null or row.id.slot < next.?.slot)) next = row.id;
+    }
+    const id = next orelse first orelse return -1;
+    selection = null;
+    subject = id;
+    return @intCast(game().world.entities.get(id).?.walk.cell);
+}
+
+// Three f32 position components, then six u32 values. A transient view,
+// valid until another call. Field order also appears in controls.js.
+const Observation = extern struct {
+    position: geo.geometry.Vec3,
+    deer: u32,
+    moving: u32,
+    cell: u32,
+    goal: u32,
+    wait: u32,
+    remaining: u32,
+};
+var info: Observation = undefined;
+
+export fn observe() ?*const Observation {
+    const id = subject orelse return null;
+    const g = game();
+    const actor = g.world.entities.get(id) orelse {
+        subject = null;
+        return null;
+    };
+    var buffer: [land.count]u32 = undefined;
+    const trip = g.journey(id, &buffer) catch unreachable;
+    info = .{
+        .position = Display.pose(g, actor.*, id.slot).pos,
+        .deer = @intFromBool(actor.deer),
+        .moving = @intFromBool(actor.walk.moving()),
+        .cell = actor.walk.cell,
+        .goal = actor.goal,
+        .wait = actor.wait,
+        .remaining = if (trip) |journey| journey.ticks else 0,
+    };
+    return &info;
 }
 
 // Preserve full instance lists for shadow casters. Only the color pass can
@@ -347,7 +424,7 @@ export fn open_replay(len: u32) i32 {
     if (instance == null or playback != null) return fail(error.Unavailable);
     if (len > transfer.len) return fail(error.TooLarge);
     playback = recording.Player.init(a, transfer[0..len]) catch |e| return fail(e);
-    selection = null;
+    unselect();
     revision +%= 1;
     return play(0);
 }
@@ -391,7 +468,7 @@ export fn close_replay(adopt: u32) i32 {
     } else if (adopt == 0) {
         p.deinit();
         revision +%= 1;
-        selection = null;
+        unselect();
     } else return fail(error.InvalidCommand);
     playback = null;
     return 0;

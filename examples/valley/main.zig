@@ -355,3 +355,54 @@ test "the simulation tick runs without allocation after a restore" {
     try t.expectEqual(22, loaded.world.state.sightings);
     try t.expectEqual(759, loaded.world.state.funds);
 }
+
+test "guest journeys predict exact arrival, waiting and departure while IDs are reused" {
+    var g = try Game.init(t.allocator);
+    defer g.deinit();
+    try expand(&g);
+    var cells: [land.count]u32 = undefined;
+    var admissions: usize = 0;
+    var departures: usize = 0;
+    var swaps: usize = 0;
+    const Arrival = struct { id: geo.entity.Id, tick: u64, goal: u32 };
+    var due: [reserve.limits.slots]?Arrival = @splat(null);
+    var last: [reserve.limits.slots]u32 = @splat(0);
+    for (0..1200) |_| {
+        const now = g.world.clock.tick;
+        for (&due) |*pending| if (pending.*) |arrival| {
+            const visitor = g.world.entities.get(arrival.id);
+            if (arrival.tick > now) {
+                try t.expect(visitor != null and visitor.?.goal == arrival.goal);
+                continue;
+            }
+            if (arrival.goal == land.lodge) {
+                try t.expect(visitor == null and try g.journey(arrival.id, &cells) == null);
+                departures += 1;
+            } else {
+                try t.expectEqual(land.lodge, visitor.?.goal);
+                try t.expectEqual(arrival.goal, visitor.?.walk.cell);
+                try t.expectEqual(55, visitor.?.wait);
+                admissions += 1;
+            }
+            pending.* = null;
+        };
+        for (g.world.entities.rows()) |row| {
+            const trip = try g.journey(row.id, &cells);
+            if (row.value.deer) {
+                try t.expect(trip == null);
+                continue;
+            }
+            const i = row.id.slot;
+            const path = trip.?.cells;
+            try t.expectEqual(row.value.walk.target, path[0]);
+            try t.expectEqual(row.value.goal, path[path.len - 1]);
+            const arrival = Arrival{ .id = row.id, .tick = now + trip.?.ticks, .goal = row.value.goal };
+            if (due[i]) |earlier| try t.expectEqualDeep(earlier, arrival);
+            due[i] = arrival;
+            if (last[i] != 0 and last[i] != row.id.generation) swaps += 1;
+            last[i] = row.id.generation;
+        }
+        try g.step();
+    }
+    try t.expect(admissions > 25 and departures > 15 and swaps > 10);
+}

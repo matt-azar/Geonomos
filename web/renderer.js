@@ -61,6 +61,8 @@ class GeoRenderer {
             uniform sampler2DShadow sunDepth;
             uniform vec3 light;
             uniform vec3 view;
+            uniform vec3 center;
+            uniform float focusRadius;
             uniform float time;
             uniform float texel;
             uniform bool preview;
@@ -90,7 +92,22 @@ class GeoRenderer {
                 return base * (ambient + sun * vec3(.55, .48, .34));
             }
         ` + material.fragment + `
-            void main() { pixel = shade(); }
+            void main() {
+                // Clear only foreground fragments of opt-in scenery. A
+                // screen-stable dither softens the edge without sorting
+                // transparent surfaces or affecting the shadow map.
+                if (focusRadius > 0.) {
+                    vec3 offset = surface - center;
+                    float depth = dot(offset, view);
+                    vec3 plane = offset - depth * view;
+                    float r2 = dot(plane, plane) / (focusRadius * focusRadius);
+                    if (depth > -.4 && r2 < 1.) {
+                        float noise = fract(52.982 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711,.00584))));
+                        if (smoothstep(.48, 1., r2) <= noise) discard;
+                    }
+                }
+                pixel = shade();
+            }
         `);
 
         this.texture = gl.createTexture();
@@ -228,15 +245,22 @@ class GeoRenderer {
         this.cachedView = null;
     }
 
-    pass(mask, skip) {
+    pass(mask, skip, radius = 0) {
         const gl = this.gl;
+        let active = false;
         for (const b of this.batches) {
             if (!b.count || !b.copies || (b.flags & skip) || (b.flags & mask) !== mask) continue;
+            const cut = radius > 0 && !!(b.flags & 128);
+            if (active !== cut) {
+                gl.uniform1f(this.lit.focusRadius, cut ? radius : 0);
+                active = cut;
+            }
             if (b.flags & 32) gl.disable(gl.CULL_FACE);
             else gl.enable(gl.CULL_FACE);
             gl.bindVertexArray(b.vao);
             gl.drawArraysInstanced(gl.TRIANGLES, 0, b.count, b.copies);
         }
+        if (active) gl.uniform1f(this.lit.focusRadius, 0);
         gl.bindVertexArray(null);
     }
 
@@ -263,7 +287,7 @@ class GeoRenderer {
         }};
     }
 
-    draw(camera, time, preview = false) {
+    draw(camera, time, preview = false, focusRadius = 0) {
         const gl = this.gl, program = this.lit;
         const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
         if (this.width !== width || this.height !== height) {
@@ -292,14 +316,15 @@ class GeoRenderer {
             gl.clearColor(.63, .79, .82, 1);
             gl.clear(both);
             gl.uniform1f(program.time, 0);
-            this.pass(0, 1 | 4 | 16 | 64);
-        } else if (!this.cachedView || !camera.every((value,i) => this.cachedView[i] === value)) {
+            this.pass(0, 1 | 4 | 16 | 64, focusRadius);
+        } else if (!this.cachedView || this.cachedRadius !== focusRadius || !camera.every((value,i) => this.cachedView[i] === value)) {
             gl.bindFramebuffer(gl.FRAMEBUFFER, this.landscape.fb);
             gl.clearColor(.63, .79, .82, 1);
             gl.clear(both);
             gl.uniform1f(program.time, 0);
-            this.pass(0, 1 | 4 | 16);
+            this.pass(0, 1 | 4 | 16, focusRadius);
             this.cachedView = camera.slice();
+            this.cachedRadius = focusRadius;
         }
         // Resolve the cached color AND depth. Moving objects still obey
         // occlusion by all static faces, even when the camera is stationary.

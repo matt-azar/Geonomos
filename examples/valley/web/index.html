@@ -11,6 +11,7 @@
 {{icons.svg}}
 <canvas id="scene" tabindex="0" aria-label="Interactive 3D nature reserve. Use the guide for keyboard controls."></canvas>
 <div id="shade"></div>
+<svg id="pin" hidden aria-hidden="true" viewBox="0 0 24 18"><path d="M2 2h20L12 16Z" fill="#ffda62" stroke="#174e40" stroke-width="2.5"/></svg>
 <header>
   <div class="brand panel">
     <svg class="crest"><use href="#i-crest"/></svg>
@@ -53,6 +54,7 @@
 <div class="dock">
   <section id="details" class="panel" hidden>
     <div><strong id="place-name"></strong><p id="place-info"></p></div>
+    <button id="follow" title="Follow with the camera (F)" aria-pressed="false" hidden><svg><use href="#i-focus"/></svg><span>Follow</span></button>
     <button class="close" title="Close" aria-label="Close details"><svg><use href="#i-close"/></svg></button>
   </section>
   <div id="hint" hidden></div>
@@ -95,11 +97,14 @@
   <p>Choose Trail and drag from the far end of the bridge into the clearing. Place a lookout next to your new trail. A bridge spans the river in one click.</p>
   <h3>Bring guests closer to wildlife</h3>
   <p>Each lookout adds room for four guests. A visit earns $5, plus $7 when a deer is within 2.75 cells. Deer favor trees and stay near their home range. Inspect a cell to count nearby deer.</p>
+  <h3>Watch a journey</h3>
+  <p>Tap a guest to see their route and arrival time, or tap a deer to find its home range. Choose Follow to move with them. Pan to release the camera.</p>
   <h3>Controls</h3>
   <dl>
     <dt>Pan</dt><dd>Drag with Inspect, Shift-drag or WASD</dd>
     <dt>Orbit</dt><dd>Right-drag or Q and E</dd>
     <dt>Zoom</dt><dd>Scroll or + and −</dd>
+    <dt>Inspect</dt><dd>V next visitor · B next deer · F follow</dd>
     <dt>Touch</dt><dd>Tap to build. Drag to lay trails. Pan, pinch or twist with two fingers.</dd>
     <dt>Shortcuts</dt><dd>1–8 tools · Space pause · Home recenter · Ctrl Z undo · Esc cancel</dd>
   </dl>

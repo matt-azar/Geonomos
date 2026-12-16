@@ -58,7 +58,8 @@ class GeoOrbit {
             this.canvas.clientWidth / this.canvas.clientHeight];
     }
 
-    pan(dx, dy) {
+    pan(dx, dy, manual = true) {
+        if (manual && (dx || dy)) this.options.onPan?.();
         const k = this.span / this.canvas.clientHeight;
         const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
         const depth = dy / Math.sin(this.pitch);
@@ -74,7 +75,7 @@ class GeoOrbit {
         if (x === undefined) return;
         const rect = this.canvas.getBoundingClientRect();
         const d = 1 - before / this.span;
-        this.pan((x - rect.left - rect.width / 2) * d, (y - rect.top - rect.height / 2) * d);
+        this.pan((x - rect.left - rect.width / 2) * d, (y - rect.top - rect.height / 2) * d, false);
     }
 
     tick(dt) {
