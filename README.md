@@ -2,9 +2,21 @@
 
 Geonomos is an open-source 3D simulation and management game engine in development, written in Zig.
 
-**0.3.0-dev** includes a fixed-step simulation, stable entities, scheduled events, versioned saves, deterministic random streams, grids, jobs, spatial queries, pathfinding, terrain editing and 3D picking. It runs headless with **Zig 0.17.1**.
+**0.4.0-dev** includes a fixed-step simulation, stable entities, scheduled events, versioned saves, deterministic random streams, grids, jobs, spatial queries, pathfinding, terrain editing and 3D picking, instanced meshes, procedural animation and an optional WebGL 2 host. It runs headless with **Zig 0.17.1**.
 
 ## Manage Alder Reach
+
+![Guests crossing a river between forest lookouts in Alder Reach](docs/alder-reach.jpg)
+
+Build a playable, offline nature reserve with Zig 0.17.1 and Python 3.
+
+```sh
+zig build web
+```
+
+Open `zig-out/web/alder-reach.html` in a browser with WebGL 2. Extend a trail, place a lookout and watch guests follow the new route. Drag with Inspect to pan, right-drag to orbit and scroll to zoom. The flag opens the field guide. The menu lets you download a checkpoint you can continue in the headless simulator.
+
+### Compare two layouts
 
 Should a small nature reserve spend $110 on a new trail and lookout? Run both layouts for six simulated minutes.
 
@@ -90,9 +102,11 @@ fn wantsToGraze(seed: u64, animal_id: u64, tick: u64) bool {
 | --- | --- |
 | `zig build` | Install the headless example executables in `zig-out/bin` |
 | `zig build test` | Check the engine modules and examples |
+| `zig build web` | Package the reserve as a standalone HTML file and build its WebAssembly module |
+| `zig build valley` | Run the same world without graphics |
 | `zig build bench-routes -Doptimize=ReleaseFast` | Compare 1,024 paths with shared navigation |
 | `zig build bench -Doptimize=ReleaseFast` | Time 4,194,304 streams with one draw each and verify the checksum |
 
-The 3D viewer and game-specific movement rules still live in Dinosaur Park. See the [architecture and contribution guide](docs/architecture.md) and [separation roadmap](docs/separation.md).
+See the [architecture and contribution guide](docs/architecture.md), [scene and animation guide](docs/scene.md) and [separation roadmap](docs/separation.md). The reserve is independent of Dinosaur Park. Integration with that game remains a separate step.
 
 [MIT License](LICENSE)

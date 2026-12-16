@@ -58,4 +58,18 @@ pub fn build(b: *std.Build) void {
     wasm.stack_size = 2 * 1024 * 1024;
     const web_wasm = b.addInstallFile(wasm.getEmittedBin(), "web/valley.wasm");
     b.step("wasm", "Build the freestanding reserve for WebAssembly").dependOn(&web_wasm.step);
+
+    const bundle = b.addSystemCommand(&.{"python3"});
+    bundle.addFileArg(b.path("tools/bundle.py"));
+    bundle.addFileArg(b.path("examples/valley/web/index.html"));
+    bundle.addFileArg(wasm.getEmittedBin());
+    const document = bundle.addOutputFileArg("alder-reach.html");
+    for ([_][]const u8{
+        "web/renderer.js",                 "web/input.js",                     "web/audio.js",
+        "examples/valley/web/controls.js", "examples/valley/web/materials.js", "examples/valley/web/icons.svg",
+        "examples/valley/web/style.css",   "examples/valley/web/app.js",
+    }) |asset| bundle.addFileArg(b.path(asset));
+    const web = b.step("web", "Build the offline interactive WebGL 2 reserve");
+    web.dependOn(&web_wasm.step);
+    web.dependOn(&b.addInstallFile(document, "web/alder-reach.html").step);
 }

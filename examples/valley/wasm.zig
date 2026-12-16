@@ -187,7 +187,9 @@ var allowed = false;
 var uploads: [Kind.count]Upload = undefined;
 
 // A descriptor borrows both slices until the next mutating call. Flags:
-// 1 = dynamic instances, 2 = dynamic mesh, 4 = blend, 8 = skip shadow pass.
+// 1 = dynamic instances, 2 = dynamic mesh, 4 = blend,
+// 8 = skip shadow pass, 16 = material changes with time,
+// 32 = two-sided, 64 = small detail omitted in preview mode.
 const Upload = extern struct {
     vertices: [*]const geo.scene.Vertex,
     vertex_count: usize,
@@ -241,7 +243,10 @@ fn draw(d: *Display) !void {
             .flags = switch (kind) {
                 .marker => 1 | 2 | 4 | 8,
                 .shadow => 1 | 4 | 8,
-                .water, .grass, .flowers, .rushes, .trail => 8,
+                .water => 8 | 16,
+                .grass, .flowers, .rushes => 8 | 32 | 64,
+                .trail => 8,
+                .tower, .cabin, .sign => 32,
                 else => if (i >= Kind.dynamic) 1 else 0,
             },
         };
@@ -272,4 +277,34 @@ export fn inspect(x: f32, y: f32) i32 {
         }
     }
     return cell;
+}
+
+// Preserve full instance lists for shadow casters. Only the color pass can
+// use screen culling. Reserve the whole scratch space before taking slices.
+var visible: std.ArrayList(geo.scene.Instance) = .empty;
+var filtered: [Kind.dynamic]Upload = undefined;
+
+export fn cull() ?[*]const Upload {
+    if (!has_view or display == null or display.?.version != revision) return null;
+    var total: usize = 0;
+    for (uploads[0..Kind.dynamic]) |upload| total += upload.instance_count;
+    visible.resize(a, total) catch |e| {
+        _ = fail(e);
+        return null;
+    };
+    var offset: usize = 0;
+    for (display.?.batches[0..Kind.dynamic], &filtered, 0..) |*b, *out, i| {
+        out.* = uploads[i];
+        if (b.instances.items.len < 2) continue;
+        const bounds = b.mesh.bounds() orelse continue;
+        const inside = b.visible(camera, bounds, 0.13, visible.items[offset..]) catch unreachable;
+        out.instances = inside.ptr;
+        out.instance_count = inside.len;
+        offset += inside.len;
+    }
+    return &filtered;
+}
+
+export fn static_count() usize {
+    return Kind.dynamic;
 }

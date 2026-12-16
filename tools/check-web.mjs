@@ -77,5 +77,17 @@ for (let i = 0; i < descriptors.length; i += 5) {
     triangles += count * copies / 3;
 }
 assert.ok(triangles > 0);
+const total = descriptors.slice();
+const visible = w.cull();
+assert.ok(visible);
+const lists = new Uint32Array(w.memory.buffer, visible, w.static_count() * 5);
+let hidden = 0;
+for (let i = 0; i < lists.length; i += 5) {
+    const count = lists[i + 3];
+    assert.ok(count <= total[i + 3]);
+    assert.ok(lists[i + 2] + count * 52 <= w.memory.buffer.byteLength);
+    hidden += total[i + 3] - count;
+}
+assert.ok(hidden > 0);
 assert.deepEqual(bytes(), state);
 console.log('Native and WebAssembly snapshots match at ticks 311 and 900.');

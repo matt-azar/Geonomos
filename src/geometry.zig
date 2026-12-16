@@ -227,6 +227,22 @@ pub const Bounds = struct {
     min: Vec3,
     max: Vec3,
 
+    /// Conservative orthographic screen test. Project both the center and
+    /// the radius along the camera axes. Positive padding is in world units.
+    /// The unbounded depth axis matches Camera.project and terrain picking.
+    pub fn visible(self: Bounds, camera: Camera, frame: Transform, padding: f32) bool {
+        const center = frame.point(self.min.plus(self.max).scale(0.5)).minus(camera.center);
+        const half = self.max.minus(self.min).scale(0.5);
+        const x = frame.x.scale(half.x);
+        const y = frame.y.scale(half.y);
+        const z = frame.z.scale(half.z);
+        for ([_]Vec3{ camera.right, camera.up }, [_]f32{ camera.half_width, camera.half_height }) |axis, extent| {
+            const radius = @abs(axis.dot(x)) + @abs(axis.dot(y)) + @abs(axis.dot(z));
+            if (@abs(axis.dot(center)) > extent + radius + padding) return false;
+        }
+        return true;
+    }
+
     /// For an oriented box, first take the ray into local coordinates
     /// with the inverse transform. A ray starting inside returns zero.
     pub fn intersect(self: Bounds, ray: Ray) ?f32 {

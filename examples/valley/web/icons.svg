@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0" style="position:absolute">
+  <symbol id="i-crest" viewBox="0 0 48 52">
+    <path fill="#174e40" d="M3 6Q24-3 45 6v21q-1 15-21 24Q4 42 3 27Z"/>
+    <path fill="none" stroke="#b5d4a1" stroke-width="1.5" d="M6 8Q24 1 42 8v19q-1 13-18 21Q7 39 6 27Z"/>
+    <circle cx="29" cy="14" r="5.5" fill="#f7bf51"/>
+    <path fill="#e6ead1" d="m7 28 12-15 5 6 4-2 12 13Z"/>
+    <path fill="#70a288" d="m7 29 10-11 3 2 3-2 6 8 3-3 9 7-5 6-12 10-12-10Z"/>
+    <path fill="#14513e" d="m17 12 6 10h-3l5 7h-4l6 8H8l5-8h-3l5-7h-3Z"/>
+    <path fill="#fef2c4" d="M32 28q-8 4-2 6 8 3-7 10l-5-3q17-4 9-7-6-3 5-6"/>
+  </symbol>
+  <symbol id="i-coins" viewBox="0 0 24 24">
+    <path fill="#f6b746" d="M3 7v11c0 4 15 4 15 0V7"/><ellipse fill="#ffe494" cx="10.5" cy="7" rx="7.5" ry="3.6"/>
+    <path d="M3 12c0 4 15 4 15 0M3 15.5c1 4 14 4 15 0"/>
+    <circle fill="#ffd573" cx="17.5" cy="15.5" r="5.5"/><path d="M17.5 13v5"/>
+  </symbol>
+  <symbol id="i-guests" viewBox="0 0 24 24">
+    <circle cx="15.9" cy="8" r="3.2"/><path d="M17.5 14c3 .3 4.5 2.6 4.5 6h-4"/>
+    <circle fill="#e9a368" cx="8.6" cy="7" r="3.6"/><path fill="#95cfb2" d="M2 20c0-5 2.3-7 6.6-7s6.5 2 6.5 7Z"/>
+  </symbol>
+  <symbol id="i-binoculars" viewBox="0 0 24 24">
+    <path fill="#91cba9" d="m2 15 3-10q2-2 4 0l2 10m2 0 2-10q2-2 4 0l3 10M11 10h2"/>
+    <circle fill="#f0f5dd" cx="6.5" cy="15.8" r="4.6"/><circle fill="#f0f5dd" cx="17.5" cy="15.8" r="4.6"/>
+    <path d="m6 14-1 1m12-1-1 1"/>
+  </symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24">
+    <circle fill="#ffbf49" cx="12" cy="12" r="5.5"/>
+    <path d="M12 1v2m0 18v2M1 12h2m18 0h2M4.2 4.2l1.4 1.4m12.8 12.8 1.4 1.4M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/>
+  </symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3.5 6h17m-17 6h17m-17 6h17"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+  <symbol id="i-muted" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3ZM16 10l5 5m0-5-5 5"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3ZM16 9q3 3 0 6m3-9q6 6 0 12"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path stroke-width="4.5" d="M8 5v14M16 5v14"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M6 4v16l14-8Z"/></symbol>
+  <symbol id="i-inspect" viewBox="0 0 32 32">
+    <path fill="#e1a262" d="m19 22 4-4 7 8-4 4Z"/><circle fill="#caeadc" cx="13.5" cy="13.5" r="10.5"/>
+    <circle fill="#82c4b4" cx="13.5" cy="13.5" r="7.4"/><path stroke="#f8fff0" d="M9 13q.5-3 4-4"/>
+  </symbol>
+  <symbol id="i-trail" viewBox="0 0 32 32">
+    <path fill="#b0d97b" d="M2 27 9 6h14l7 21Z"/>
+    <path fill="#f1bd7f" d="M6 27q0-7 11-10 9-3-6-5-4-2 2-6h5q-9 3-2 4 17 3 6 10-6 3-2 7Z"/>
+    <path stroke="#468056" d="m4 15 1 4 3-3m16-8 1 3 3-3"/>
+  </symbol>
+  <symbol id="i-bridge" viewBox="0 0 32 32">
+    <path stroke="#439fa5" d="M3 25q3-3 6 0t6 0 6 0 7 0M8 29q2-2 4 0t5 0 5 0"/>
+    <path fill="#db9851" d="M2 15q14-9 28 0v6q-14-10-28 0Z"/>
+    <path d="M4 9v13m24-13v13M11 6v10M21 6v10M3 10q13-8 26 0"/>
+    <path stroke="#ffcf82" d="M5 16q11-6 22 0"/>
+  </symbol>
+  <symbol id="i-lookout" viewBox="0 0 32 32">
+    <path fill="#c88a51" d="m10 18-4 12h4l4-12m8 0 4 12h-4l-4-12"/>
+    <path d="M8 29l13-9m2 9-13-9M8 10v8m16-8v8M16 4V1"/>
+    <path fill="#fdad3c" d="M3 11 16 3l13 8Z"/><rect x="5" y="15" width="22" height="5" rx="1.5" fill="#e7a964"/>
+    <path d="M11 15v5m5-5v5m5-5v5"/>
+  </symbol>
+  <symbol id="i-tree" viewBox="0 0 32 32">
+    <path fill="#b97e4f" d="M13 21h6v9h-6Z"/>
+    <path fill="#429668" d="M16 4 4 24h24Z"/><path fill="#73b161" d="M16 3 6 18h20Z"/><path fill="#a0ce66" d="M16 2 8 12h16Z"/>
+  </symbol>
+  <symbol id="i-raise" viewBox="0 0 32 32">
+    <path fill="#88bc6e" d="M2 26c7 0 7-11 14-11s7 11 14 11Z"/>
+    <path stroke-width="2.5" d="M16 3v9m-5-4 5-5 5 5"/>
+  </symbol>
+  <symbol id="i-lower" viewBox="0 0 32 32">
+    <path fill="#85c8bf" d="M2 17c7 0 7 6 14 6s7-6 14-6v10H2Z"/>
+    <path stroke-width="2.5" d="M16 4v12m-5-5 5 5 5-5"/>
+  </symbol>
+  <symbol id="i-clear" viewBox="0 0 32 32">
+    <path fill="#c78851" d="M5 25 21 9l4 4L9 29q-6 2-4-4Z"/>
+    <path fill="#ea8f6b" d="M10 9 17 2l13 13-7 7Z"/><path d="m13 12 7-7m0 14 7-7"/>
+  </symbol>
+  <symbol id="i-undo" viewBox="0 0 32 32"><path stroke-width="3" d="M6 12h12q9 0 9 7t-9 7h-4M12 5l-7 7 7 7"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-focus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path fill="#f7c053" d="M5 4c4-4 9 4 15 0v10c-5 4-10-4-15 0Z"/><path d="M5 3v19"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 9c0-6 9-5 8 0-.5 3-4 2-4 5M12 17.5v.2"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M4 3h13l4 4v14H3V3Zm4 0v6h8V3M7 21v-8h10v8"/></symbol>
+  <symbol id="i-load" viewBox="0 0 24 24"><path d="M3 18V5h7l3 3h8v3m-18 9 2-9h18l-3 9Z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M3 16v5h18v-5"/></symbol>
+  <symbol id="i-tick" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
+</svg>

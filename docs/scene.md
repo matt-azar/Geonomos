@@ -33,3 +33,23 @@ Use `Transform.beam(a, b, width)` for a box joining two points. To pick an orien
 `animation.twoBone(root, target, bend, upper, lower)` solves the intermediate joint and actual endpoint for two links. The bend vector selects the direction of the joint. Targets outside reach are clamped, including points too close to the origin for unequal link lengths. The result indicates whether the target had to move.
 
 For reproducibility, use the simulation tick plus `Clock.alpha()` for animation. Rebuild poses from simulation data and keep cosmetic state out of snapshots.
+
+## Send a scene to a browser
+
+The optional [WebGL 2 renderer](../web/renderer.js) consumes batches through a narrow [WebAssembly adapter](../examples/valley/wasm.zig). A vertex occupies 28 bytes, an instance 52. Each descriptor holds five little-endian 32-bit words in order. These are the vertex byte address, vertex count, instance byte address, instance count and flags. A memory growth can invalidate all JavaScript typed arrays, so acquire views after the last allocating call and copy persistent values such as camera vectors.
+
+The renderer builds a depth map from all static shadow casters when the landscape version changes. For the color pass, use `mesh.bounds()` and `batch.visible(camera, bounds, margin, output)` to drop instances outside the camera's projected rectangle. Bounds include translation, rotation and scale. Set a margin for shader displacement. The test is conservative, and it does not consider occlusion by other meshes.
+
+A stationary camera reuses the opaque landscape's color and depth. The river, visitors, animals and overlays still render every moving frame. A slow host can request a lower-resolution pass without small decorations while moving the camera. Lighting for moving actors uses the landscape depth map and contact shadows. The renderer does not rebuild the light map for each footstep.
+
+| Flag | Meaning |
+| ---: | --- |
+| 1 | Instances change each frame |
+| 2 | The mesh changes each frame |
+| 4 | Draw in the blended pass |
+| 8 | Skip the shadow map |
+| 16 | The material changes with time |
+| 32 | Draw both sides of a face |
+| 64 | Omit small scenery in preview mode |
+
+The host declares the material behavior, camera controls, audio events and file actions. The standalone Zig module has no browser dependencies.

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#164838">
+  <title>Alder Reach · Geonomos</title>
+  <style>{{style.css}}</style>
+</head>
+<body>
+{{icons.svg}}
+<canvas id="scene" tabindex="0" aria-label="Interactive 3D nature reserve. Use the guide for keyboard controls."></canvas>
+<div id="shade"></div>
+<header>
+  <div class="brand panel">
+    <svg class="crest"><use href="#i-crest"/></svg>
+    <div><h1>Alder Reach</h1><span>Nature reserve</span></div>
+  </div>
+  <section id="ledger" class="panel" aria-label="Reserve totals">
+    <div title="Available funds"><svg><use href="#i-coins"/></svg><strong id="cash">$480</strong></div>
+    <div title="Current visitors"><svg><use href="#i-guests"/></svg><strong id="guests">9</strong><span>guests</span></div>
+    <div title="Completed wildlife sightings"><svg><use href="#i-binoculars"/></svg><strong id="sightings">0</strong><span>sightings</span></div>
+  </section>
+  <div class="right">
+    <div class="panel daylight">
+      <span><svg><use href="#i-sun"/></svg><b id="day">Day 1</b></span>
+      <div id="speeds" role="group" aria-label="Simulation speed">
+        <button data-speed="0" title="Pause (Space)" aria-label="Pause simulation"><svg><use href="#i-pause"/></svg></button>
+        <button data-speed="1" aria-pressed="true">1×</button>
+        <button data-speed="2">2×</button>
+        <button data-speed="4">4×</button>
+      </div>
+    </div>
+    <button class="panel square" id="sound" title="Enable sound (M)" aria-label="Enable sound" aria-pressed="false"><svg><use href="#i-muted"/></svg></button>
+    <button class="panel square" id="menu" title="Menu and saves" aria-label="Menu and saves"><svg><use href="#i-menu"/></svg></button>
+  </div>
+</header>
+<button class="goals" id="guide" aria-label="Reserve goals and field guide">
+  <span class="goal-title"><svg><use href="#i-flag"/></svg><span id="goal-title">Reserve goals</span><svg class="help"><use href="#i-help"/></svg></span>
+  <span class="goal" id="tower-goal"><span>Open lookouts</span><b id="lookouts">2 / 3</b></span>
+  <span class="goal" id="deer-goal"><span>Deer sightings</span><b id="score">0 / 25</b></span>
+</button>
+<aside class="view-tools">
+  <button class="panel square compass" id="north" title="Face north" aria-label="Face north">
+    <svg id="needle" viewBox="0 0 36 36"><text x="18" y="8" text-anchor="middle">N</text><path fill="#d25b3d" d="M18 10 12 22l6-2 6 2Z"/><path fill="#477765" d="m18 31-6-9 6-2 6 2Z"/></svg>
+  </button>
+  <div class="panel zoom">
+    <button id="closer" title="Zoom in (+)" aria-label="Zoom in"><svg><use href="#i-plus"/></svg></button>
+    <button id="farther" title="Zoom out (−)" aria-label="Zoom out"><svg><use href="#i-minus"/></svg></button>
+    <button id="home" title="Reset camera (Home)" aria-label="Reset camera"><svg><use href="#i-focus"/></svg></button>
+  </div>
+</aside>
+<div class="dock">
+  <section id="details" class="panel" hidden>
+    <div><strong id="place-name"></strong><p id="place-info"></p></div>
+    <button class="close" title="Close" aria-label="Close details"><svg><use href="#i-close"/></svg></button>
+  </section>
+  <div id="hint" hidden></div>
+  <nav class="panel" id="tools" aria-label="Construction tools"></nav>
+</div>
+<div id="price" hidden></div>
+<div id="toast" role="status" hidden></div>
+<dialog id="options">
+  <div class="dialog-title"><h2>Reserve menu</h2><button class="close" aria-label="Close menu"><svg><use href="#i-close"/></svg></button></div>
+  <p id="report"></p>
+  <div class="actions">
+    <button id="help"><svg><use href="#i-help"/></svg>Field guide</button>
+    <button id="save"><svg><use href="#i-save"/></svg>Quick save</button>
+    <button id="reload"><svg><use href="#i-load"/></svg>Restore quick save</button>
+    <button id="export"><svg><use href="#i-download"/></svg>Download save</button>
+    <button id="import"><svg><use href="#i-load"/></svg>Open save file</button>
+    <button id="reset"><svg><use href="#i-undo"/></svg>New reserve</button>
+  </div>
+  <small>Built with Geonomos · Sim time pauses in menus</small>
+</dialog>
+<input id="file" type="file" accept=".geo" hidden>
+<dialog id="confirm">
+  <div class="dialog-title"><h2 id="question"></h2></div>
+  <p>Unsaved progress in this reserve will be lost.</p>
+  <div class="row"><button id="cancel">Cancel</button><button id="accept" class="primary">Continue</button></div>
+</dialog>
+<dialog id="manual">
+  <div class="dialog-title"><h2>Field guide</h2><button class="close" aria-label="Close guide"><svg><use href="#i-close"/></svg></button></div>
+  <p>Connect three lookouts to the lodge and record 25 deer sightings. Once you reach both goals, keep building at your own pace.</p>
+  <h3>Start on the east bank</h3>
+  <p>Choose Trail and drag from the far end of the bridge into the clearing. Place a lookout next to your new trail. A bridge spans the river in one click.</p>
+  <h3>Bring guests closer to wildlife</h3>
+  <p>Each lookout adds room for four guests. A visit earns $5, plus $7 when a deer is within 2.75 cells. Deer favor trees and stay near their home range. Inspect a cell to count nearby deer.</p>
+  <h3>Controls</h3>
+  <dl>
+    <dt>Pan</dt><dd>Drag with Inspect, Shift-drag or WASD</dd>
+    <dt>Orbit</dt><dd>Right-drag or Q and E</dd>
+    <dt>Zoom</dt><dd>Scroll or + and −</dd>
+    <dt>Touch</dt><dd>Tap to build. Drag to lay trails. Pan, pinch or twist with two fingers.</dd>
+    <dt>Shortcuts</dt><dd>1–8 tools · Space pause · Home recenter · Ctrl Z undo · Esc cancel</dd>
+  </dl>
+  <p>Undo checks current visitors and refunds the construction cost. Save your reserve in the menu. A downloaded .geo file also works with the command line example.</p>
+  <button class="primary" id="resume">Return to reserve</button>
+</dialog>
+<div id="loading" role="status"><svg class="crest"><use href="#i-crest"/></svg><h2>Alder Reach</h2><p>Preparing the valley…</p></div>
+<noscript>JavaScript and WebGL 2 are required to play Alder Reach.</noscript>
+<script>
+'use strict';
+{{renderer.js}}
+{{input.js}}
+{{audio.js}}
+{{materials.js}}
+const binary = '{{valley.wasm}}';
+{{controls.js}}
+{{app.js}}
+</script>
+</body>
+</html>

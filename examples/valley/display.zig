@@ -72,7 +72,7 @@ pub const Display = struct {
             const d = corner(s, x + 1, z);
             var r = geo.rng.at(land.seed, col, row, 8);
             const shade = rgb(0x89b16a).scaled(random(&r, 0.88, 1.06));
-            try self.get(.land).mesh.quad(a, b, c, d, shade);
+            try self.get(.land).mesh.quad(a, b, c, d, shade.tagged(@backingInt(models.Material.ground)));
             if (@min(a.y, b.y, c.y, d.y) < 0) {
                 try self.get(.water).mesh.quad(a, b, c, d, rgb(0x39b5ba).tagged(@backingInt(models.Material.river)));
             }
@@ -101,7 +101,7 @@ pub const Display = struct {
             var r = geo.rng.at(land.seed, i, 0, 18);
             const shade = random(&r, 0.955, 1.041);
             const green = if (tile == .tree) rgb(0x83ad52) else if (sample.center > 1.6) rgb(0x9dbd65) else rgb(0xa4ca67);
-            try self.get(.land).mesh.terrainCell(field, x, z, green.scaled(shade));
+            try self.get(.land).mesh.terrainCell(field, x, z, green.scaled(shade).tagged(@backingInt(models.Material.ground)));
             if (sample.low < 0) {
                 try self.get(.water).mesh.terrainCell(field, x, z, rgb(0x3ab9bd).tagged(@backingInt(models.Material.river)));
             }
@@ -110,7 +110,15 @@ pub const Display = struct {
                 .tree => {
                     const p = jitter(field, ground, &r, 0.21);
                     const alder = r.below(100) < 27;
-                    const frame = Frame.at(p).yaw(random(&r, 0, 6.28)).uniform(random(&r, 0.67, 1.28));
+                    var size = random(&r, 0.67, 1.28);
+                    // Present a sapling next to a structure so that its
+                    // silhouette and entrance stay visible from above.
+                    for (0..4) |dir| {
+                        const j = land.neighbor(i, @intCast(dir)) orelse continue;
+                        if (s.tiles[j] == .lookout) size = @min(size, 0.34);
+                        if (s.tiles[j] == .trail) size = @min(size, 0.69);
+                    }
+                    const frame = Frame.at(p).yaw(random(&r, 0, 6.28)).uniform(size);
                     const tint = if (!alder) switch (r.below(3)) {
                         0 => rgb(0xbee4ed),
                         1 => rgb(0xe8fcce),
@@ -121,7 +129,7 @@ pub const Display = struct {
                         else => rgb(0xb4e9aa),
                     };
                     try self.place(if (alder) .alder else .fir, frame, tint);
-                    if (r.below(100) < 30) {
+                    if (r.below(100) < 30 and size > 0.69) {
                         const small = jitter(field, ground, &r, 0.39);
                         try self.place(.fir, Frame.at(small).uniform(random(&r, 0.3, 0.57)), .rgb(0xdaf4c8));
                     }
@@ -178,31 +186,26 @@ pub const Display = struct {
 
     fn trail(self: *Display, s: *const land.State, i: u32, r: *Rng) !void {
         const center = land.center(i);
-        var left: f32 = -0.34;
-        var right: f32 = 0.34;
-        var front: f32 = 0.34;
-        var rear: f32 = -0.34;
-        for (0..4) |dir| {
-            const j = land.neighbor(i, @intCast(dir)) orelse continue;
-            if (!s.tiles[j].walkable()) continue;
-            switch (dir) {
-                0 => right = 0.5,
-                1 => rear = -0.5,
-                2 => left = -0.5,
-                else => front = 0.5,
-            }
-        }
+        // A fan with full-width arms at shared edges and rounded caps on
+        // open sides. Adjacent trail cells agree exactly at the seam.
         const color = rgb(0xe7bf79).scaled(random(r, 0.955, 1.045));
         const m = &self.get(.trail).mesh;
-        const xs = [_]f32{ left, 0, right };
-        const zs = [_]f32{ rear, 0, front };
-        for (0..2) |z| for (0..2) |x| {
-            const a = pathPoint(s, i, center, xs[x], zs[z]);
-            const b = pathPoint(s, i, center, xs[x], zs[z + 1]);
-            const c = pathPoint(s, i, center, xs[x + 1], zs[z + 1]);
-            const d = pathPoint(s, i, center, xs[x + 1], zs[z]);
-            try m.quad(a, b, c, d, color);
-        };
+        const pivot = pathPoint(s, i, center, 0, 0);
+        var ring: [12]Vec3 = undefined;
+        var n: usize = 0;
+        const axes = [_][2]f32{ .{ 1, 0 }, .{ 0, -1 }, .{ -1, 0 }, .{ 0, 1 } };
+        for (axes, 0..) |axis, dir| {
+            const neighbor = land.neighbor(i, @intCast(dir));
+            const connected = if (neighbor) |j| s.tiles[j].walkable() else false;
+            const dist: f32 = if (connected) 0.5 else 0.32;
+            const span: f32 = if (connected) 0.335 else 0.185;
+            for ([_]f32{ -span, 0, span }) |across| {
+                const reach = if (!connected and across == 0) dist + 0.041 else dist;
+                ring[n] = pathPoint(s, i, center, axis[0] * reach + axis[1] * across, axis[1] * reach - axis[0] * across);
+                n += 1;
+            }
+        }
+        for (ring, 0..) |p, j| try m.triangle(pivot, p, ring[(j + 1) % ring.len], color);
         for (0..4) |_| {
             const p = pathPoint(s, i, center, random(r, -0.3, 0.3), random(r, -0.3, 0.3));
             try self.place(.rock, Frame.at(p).yaw(random(r, 0, 6)).scaled(v(0.077, 0.02, 0.055)), rgb(0xffd499));

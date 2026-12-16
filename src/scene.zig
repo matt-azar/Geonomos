@@ -54,6 +54,20 @@ pub const Mesh = struct {
         self.vertices.clearRetainingCapacity();
     }
 
+    /// Compute local bounds once for a mesh that will be reused across views.
+    pub fn bounds(self: *const Mesh) ?geometry.Bounds {
+        const items = self.vertices.items;
+        if (items.len == 0) return null;
+        var lo = items[0].position;
+        var hi = lo;
+        for (items[1..]) |item| {
+            const p = item.position;
+            lo = .init(@min(lo.x, p.x), @min(lo.y, p.y), @min(lo.z, p.z));
+            hi = .init(@max(hi.x, p.x), @max(hi.y, p.y), @max(hi.z, p.z));
+        }
+        return .{ .min = lo, .max = hi };
+    }
+
     /// Coincident edges produce no geometry, as at a cone's tip.
     pub fn triangle(self: *Mesh, a: Vec3, b: Vec3, c: Vec3, color: Color) !void {
         const face = b.minus(a).cross(c.minus(a));
@@ -145,6 +159,21 @@ pub const Batch = struct {
     pub fn reset(self: *Batch) void {
         self.instances.clearRetainingCapacity();
     }
+    /// Collect visible instances in insertion order. Supply the mesh's
+    /// local bounds and enough extra margin for any shader deformation.
+    /// On short output the written prefix is scratch.
+    pub fn visible(self: *const Batch, camera: geometry.Camera, bounds: geometry.Bounds, margin: f32, out: []Instance) ![]const Instance {
+        if (margin < 0 or !std.math.isFinite(margin)) return error.InvalidMargin;
+        var n: usize = 0;
+        for (self.instances.items) |item| {
+            if (!bounds.visible(camera, item.transform, margin)) continue;
+            if (n == out.len) return error.BufferTooSmall;
+            out[n] = item;
+            n += 1;
+        }
+        return out[0..n];
+    }
+
     pub fn place(self: *Batch, frame: Transform, tint: Color) !void {
         try self.instances.append(self.mesh.allocator, .{ .transform = frame, .tint = tint });
     }
@@ -195,4 +224,24 @@ test "rendered terrain follows the sample and pick diagonal" {
             try t.expect(vertex.normal.y > 0);
         }
     }
+}
+
+test "orthographic culling includes touching, translated and rotated boxes in stable order" {
+    var batch = Batch.init(t.allocator);
+    defer batch.deinit();
+    try t.expect(batch.mesh.bounds() == null);
+    try batch.mesh.box(.identity, .white);
+    const bounds = batch.mesh.bounds().?;
+    const camera = try geometry.Camera.orbit(.init(0, 0, 0), 0, 0, 10, 2);
+    try batch.place(.at(.init(10.51, 0, -11)), .white);
+    try batch.place(.at(.init(10.5, 0, 0)), .rgb(0x102030));
+    try batch.place(Transform.at(.init(1, 5.6, 3)).roll(0.7), .rgb(0x304050));
+    try batch.place(.at(.init(-19, -5, -30)), .white);
+    try batch.place(Transform.at(.init(18, -2, 2)).scaled(.init(17, 1, 1)), .rgb(0xaaaaaa));
+    var out: [5]Instance = undefined;
+    const visible = try batch.visible(camera, bounds, 0, &out);
+    try t.expectEqual(3, visible.len);
+    for (visible, [_]usize{ 1, 2, 4 }) |got, i| try t.expectEqualDeep(batch.instances.items[i], got);
+    try t.expectEqual(4, (try batch.visible(camera, bounds, 0.1, &out)).len);
+    try t.expectError(error.BufferTooSmall, batch.visible(camera, bounds, 0, out[0..1]));
 }

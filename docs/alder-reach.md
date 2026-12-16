@@ -53,3 +53,37 @@ cmp native.geo full.geo
 ```
 
 The script builds the expansion through the host interface, checks a preview and a failed edit, compares the first 311 ticks, rejects a damaged checkpoint and then loads the native save. At tick 900 it compares every byte again. The last two commands check resuming in the opposite direction. This verifies simulation state. Rasterization and wall-clock input timing can vary between machines.
+
+## Play the 3D version
+
+Run `zig build web` with Zig 0.17.1 and Python 3. Open `zig-out/web/alder-reach.html` with a WebGL 2 browser. The package contains its WebAssembly module, renderer, artwork, controls and sound generator. It makes no network requests. If your browser blocks local HTML files, run `python3 -m http.server 8000 --bind 127.0.0.1 --directory zig-out/web` from this repository and visit [the local file](http://127.0.0.1:8000/alder-reach.html).
+
+Try building the expansion above. Select **Trail** and drag south from the existing path at (23, 18) to (23, 21), using the one-based coordinates shown by Inspect. Add a **Lookout** at (23, 22). Inspect the new tower to check the present admission price. Finish with three open lookouts and 25 sightings. You can keep playing after meeting both goals.
+
+| Action | Mouse and keyboard | Touch |
+| --- | --- | --- |
+| Inspect a structure or cell | Click in Inspect mode | Tap |
+| Select tool | Toolbar or keys 1–8 | Toolbar |
+| Trail, trees or clearing | Drag with the tool | Drag with one finger |
+| Bridge, tower or brush | Click | Tap |
+| Pan | Drag with Inspect, Shift-drag, WASD or arrows | Drag with Inspect or use two fingers |
+| Zoom | Wheel, + or − | Pinch |
+| Orbit | Right-drag or Q and E | Twist with two fingers |
+| Face north or recenter | Compass or Home | Compass or target button |
+| Pause or resume | Space | Time controls |
+| Undo | Ctrl Z or Command Z | Undo |
+| Field guide | H or the goal panel | Goal panel |
+
+The normal pace is 15 ticks per second, with 1,800 ticks per displayed day. The menu and hidden tabs freeze the host clock. The browser accepts up to one second of elapsed time per frame to avoid unbounded catch-up after a stall. A pause and speed setting are stored in the checkpoint. The CLI advances an explicit number of ticks even if the browser was paused.
+
+Quick save uses a single local browser slot. Browsers can restrict storage on local files. Use **Download save** to keep an independent copy, transfer to another browser or run `zig build valley -- --load alder-reach-900.geo --ticks 900` with your actual filename. **Open save file** also accepts CLI checkpoints. Audio is opt-in. No personal data or saves leave the device.
+
+### Browser checks
+
+```sh
+zig build web
+npm ci --prefix tools --ignore-scripts --no-audit --no-fund
+CHROME_BIN=/usr/bin/chromium node tools/check-browser.cjs
+```
+
+The optional test requires Node.js 20 or later and Chromium. It serves the generated document from an intercepted local origin in an offline test context, rejects other requests, and exercises the live WebGL renderer, placement, prices, undo, file round trips, corrupt data, audio, mouse and touch. The test dependency is separate from the Zig engine and the offline page.

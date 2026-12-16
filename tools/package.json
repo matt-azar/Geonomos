@@ -1,0 +1,9 @@
+{
+  "name": "geonomos-browser-checks",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Optional offline browser checks for the Geonomos examples",
+  "devDependencies": {
+    "playwright-core": "1.62.1"
+  }
+}

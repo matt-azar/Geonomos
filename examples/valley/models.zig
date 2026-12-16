@@ -10,7 +10,7 @@ const rgb = geo.scene.Color.rgb;
 const Ring = geo.scene.Ring;
 const pi = std.math.pi;
 
-pub const Material = enum(u8) { solid, leaves, river, grass, cursor, invalid, shadow, beacon };
+pub const Material = enum(u8) { solid, leaves, river, grass, cursor, invalid, shadow, ground };
 
 pub const Kind = enum(u32) {
     land,

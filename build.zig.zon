@@ -1,7 +1,7 @@
 .{
     .name = .geonomos,
     .fingerprint = 0xb10189e20daae70d, // Changing this has security and trust implications.
-    .version = "0.3.0-dev",
+    .version = "0.4.0-dev",
     .minimum_zig_version = "0.17.1",
-    .paths = .{ "build.zig", "build.zig.zon", "src", "examples", "bench", "tools", "README.md", "LICENSE", "docs" },
+    .paths = .{ "build.zig", "build.zig.zon", "src", "web", "examples", "bench", "tools", "README.md", "LICENSE", "docs" },
 }

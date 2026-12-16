@@ -1,0 +1,215 @@
+// Optional end-to-end check. Set CHROME_BIN to a Chromium executable and
+// make playwright-core available to Node. No server or external page needed.
+const assert = require('node:assert/strict');
+const {chromium} = require('playwright-core');
+
+const documentPath = 'zig-out/web/alder-reach.html';
+const errors = [];
+async function open(browser, width, height, touch = false) {
+    const page = await browser.newPage({
+        viewport: {width, height}, hasTouch: touch, offline: true, acceptDownloads: true,
+    });
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    const url = 'http://localhost/alder-reach.html';
+    await page.route('**/*', route => {
+        if (route.request().url() === url) return route.fulfill({path: documentPath, contentType:'text/html'});
+        errors.push('Unexpected request ' + route.request().url());
+        return route.abort();
+    });
+    await page.goto(url);
+    await page.waitForSelector('#loading[hidden]', {state:'attached'});
+    await page.keyboard.press('Space');
+    assert.equal(await page.evaluate(() => w.time_scale()), 0);
+    return page;
+}
+
+// Project through the actual host camera and operate the canvas at that
+// position. An overlapping control or mismatched ray will fail the test.
+async function point(page, x, z, height = 0) {
+    return page.evaluate(([x,z,height]) => {
+        syncCamera();
+        const c = camera, i = z * w.map_width() + x;
+        const pos = [x+.5-c[0], Math.max(w.elevation(i), 0)+height-c[1], z+.5-c[2]];
+        const dot = off => pos.reduce((sum,n,k) => sum+n*c[off+k], 0);
+        const px = (1 + dot(3)/c[12]) * scene.clientWidth/2;
+        const py = (1 - dot(6)/c[13]) * scene.clientHeight/2;
+        if (document.elementFromPoint(px,py) !== scene) throw Error('Obscured cell ' + i);
+        return [px,py];
+    }, [x,z,height]);
+}
+
+async function desktop(browser) {
+    const p = await open(browser, 1280, 800);
+    const click = id => p.locator('#' + id).click();
+    const tool = id => p.locator('[data-tool="' + id + '"]').click();
+    const cell = async (x,z,h) => p.mouse.click(...await point(p,x,z,h));
+    const data = () => p.evaluate(() => [w.funds(), w.lookouts(), w.undos()]);
+    const checksum = () => p.evaluate(() => Array.from(snapshot().slice(16,20)));
+
+    assert.equal(await p.evaluate(() => {
+        const start = w.ticks();
+        setSpeed(1);
+        previous = 100;
+        draw(99);
+        setSpeed(0);
+        return w.ticks() - start;
+    }), 0, 'An early animation callback must not create elapsed time');
+    const funds = (await data())[0];
+    await cell(25,12,1);
+    assert.match(await p.locator('#place-name').textContent(), /Lookout/);
+    await tool(3);
+    await cell(22,21);
+    assert.match(await p.locator('#toast').textContent(), /connected/);
+    assert.deepEqual(await data(), [funds, 2, 0]);
+    await tool(1);
+    await p.mouse.move(...await point(p,22,17));
+    await p.mouse.down();
+    await p.mouse.move(...await point(p,22,20), {steps:4});
+    assert.equal(await p.locator('#price').textContent(), '$15');
+    await p.mouse.up();
+    await tool(3);
+    await cell(22,21);
+    assert.deepEqual(await data(), [funds-110,3,2]);
+    const full = await checksum();
+    await click('menu');
+    await click('save');
+    await p.locator('#tools .undo').click();
+    await p.keyboard.press('Control+z');
+    assert.deepEqual(await data(), [funds,2,0]);
+    await click('menu');
+    await click('reload');
+    await click('accept');
+    assert.deepEqual(await checksum(), full);
+    assert.deepEqual(await data(), [funds-110,3,0]);
+
+    await click('menu');
+    const file = p.waitForEvent('download');
+    await click('export');
+    const download = await file;
+    assert.match(download.suggestedFilename(), /^alder-reach-\d+\.geo$/);
+    const chunks = [];
+    for await (const chunk of await download.createReadStream()) chunks.push(chunk);
+    const bytes = Buffer.concat(chunks);
+    assert.equal(bytes.toString('ascii',0,4), 'GEO1');
+    assert.deepEqual([...bytes.subarray(16,20)], full);
+    const upload = async buffer => {
+        await click('menu');
+        await p.locator('#file').setInputFiles({name:'check.geo',mimeType:'application/octet-stream',buffer});
+        await click('accept');
+    };
+    const broken = Buffer.from(bytes);
+    broken[80] ^= 1;
+    await upload(broken);
+    assert.match(await p.locator('#toast').textContent(), /intact/);
+    assert.deepEqual(await checksum(), full);
+    await tool(2);
+    await cell(17,18);
+    assert.equal(await p.evaluate(() => w.tile(18*40+17)), 3);
+    await upload(bytes);
+    assert.deepEqual(await checksum(), full);
+    assert.equal(await p.evaluate(() => w.tile(18*40+17)), 0);
+    for (const id of [4,5,6]) {
+        await tool(id);
+        if (id === 4) await cell(23,20); else await cell(8,15);
+        assert.equal((await data())[2], 1, ("tool " + id + " ") + (await p.locator("#toast").textContent()));
+        await p.keyboard.press('Control+z');
+        assert.deepEqual(await checksum(), full);
+    }
+    await tool(7);
+    await cell(16,17);
+    assert.deepEqual(await checksum(), full);
+
+    await p.keyboard.press('Escape');
+    await p.mouse.move(620,385);
+    await p.mouse.down({button:'right'});
+    await p.mouse.move(710,401,{steps:3});
+    await p.mouse.up({button:'right'});
+    assert.notEqual(await p.evaluate(()=>orbit.yaw), .48);
+    await click('home');
+    const span = await p.evaluate(()=>orbit.span);
+    await click('closer');
+    assert.ok(await p.evaluate(()=>orbit.span)<span);
+    await click('farther');
+    assert.equal(await p.evaluate(()=>orbit.span), span);
+    await click('sound');
+    await p.waitForFunction(() => sound && audio.ctx.state === 'running');
+    await click('sound');
+    await p.waitForFunction(() => !sound && audio.ctx.state === 'suspended');
+    await click('guide');
+    await p.keyboard.press('Escape');
+    assert.equal(await p.evaluate(()=>renderer.gl.getError()), 0);
+    assert.deepEqual(await checksum(), full);
+    console.log('Desktop construction, undo, inspection, saves, audio and camera passed.');
+    await layout(p);
+    await p.close();
+}
+
+async function layout(p) {
+    await p.locator('#menu').click();
+    for (const [width,height] of [
+        [320,568],[360,780],[390,844],[615,812],[616,375],[689,380],[700,380],
+        [790,600],[791,375],[812,375],[940,740],[1010,720],[1011,768],[1181,800],[1440,900],
+    ]) {
+        await p.setViewportSize({width,height});
+        const issues = await p.evaluate(() => {
+            const problems = [];
+            const boxes = ['.brand','#ledger','.right','.goals','#tools','.view-tools'].map(s => [s,document.querySelector(s).getBoundingClientRect()]);
+            for (const [s,a] of boxes) {
+                if (a.left < 0 || a.right > innerWidth || a.top < 0 || a.bottom > innerHeight) problems.push(s + ' outside viewport');
+                for (const [t,b] of boxes) {
+                    if (s<t && a.left<b.right && a.right>b.left && a.top<b.bottom && a.bottom>b.top) problems.push(s + ' overlaps ' + t);
+                }
+            }
+            for (const s of ['h1','.brand span','.goal-title','#tools button']) {
+                for (const e of document.querySelectorAll(s)) {
+                    const a=e.getBoundingClientRect(), b=e.parentNode.getBoundingClientRect();
+                    if (a.top < b.top || a.bottom > b.bottom || a.left < b.left || a.right > b.right) problems.push(s+' overflow');
+                }
+            }
+            return problems;
+        });
+        assert.deepEqual(issues, [], width + 'px layout ' + issues.join(', '));
+    }
+    console.log('Checked 15 desktop, tablet and phone layouts.');
+}
+
+async function phone(browser) {
+    const p = await open(browser, 390, 844, true);
+    await p.tap('[data-tool="2"]');
+    await p.touchscreen.tap(...await point(p,17,18));
+    assert.equal(await p.evaluate(()=>w.tile(18*40+17)), 3);
+    await p.tap('#tools .undo');
+    assert.equal(await p.evaluate(()=>w.tile(18*40+17)), 0);
+    await p.tap('[data-tool="1"]');
+    const cdp = await p.context().newCDPSession(p);
+    const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', {
+        type, touchPoints:points.map(([x,y],id)=>({x,y,id})),
+    });
+    const span = await p.evaluate(()=>orbit.span);
+    await touch('touchStart', [[130,440]]);
+    await touch('touchStart', [[130,440],[260,440]]);
+    await touch('touchMove', [[100,440],[290,440]]);
+    await touch('touchEnd', []);
+    assert.ok(await p.evaluate(()=>orbit.span)<span);
+    assert.equal(await p.evaluate(()=>w.undos()), 0);
+    console.log('Touch placement, undo and pinch cancellation passed.');
+    await p.close();
+}
+
+(async () => {
+    const browser = await chromium.launch({
+        executablePath:process.env.CHROME_BIN || '/usr/bin/chromium',
+        headless:true, args:['--enable-unsafe-swiftshader','--use-angle=swiftshader'],
+    });
+    try {
+        await desktop(browser);
+        await phone(browser);
+        assert.deepEqual(errors, []);
+    } finally {
+        await browser.close();
+    }
+})().catch(e => {
+    console.error(e, errors);
+    process.exitCode = 1;
+});
