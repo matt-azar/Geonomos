@@ -28,4 +28,8 @@ jobs:
           zig build test --summary all
           zig build run
           zig build crossing
+          zig-out/bin/orchard --ticks 600 --workers 1 --save "$RUNNER_TEMP/full.geo"
+          zig-out/bin/orchard --ticks 237 --workers 4 --save "$RUNNER_TEMP/part.geo"
+          zig-out/bin/orchard --load "$RUNNER_TEMP/part.geo" --ticks 363 --workers 2 --save "$RUNNER_TEMP/resumed.geo"
+          cmp "$RUNNER_TEMP/full.geo" "$RUNNER_TEMP/resumed.geo"
           zig build bench -Doptimize=ReleaseFast

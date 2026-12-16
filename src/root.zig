@@ -6,7 +6,18 @@ pub const terrain = @import("terrain.zig");
 pub const spatial = @import("spatial.zig");
 pub const route = @import("route.zig");
 
+pub const Clock = @import("clock.zig").Clock;
+pub const entity = @import("entity.zig");
+pub const events = @import("events.zig");
+pub const snapshot = @import("snapshot.zig");
+pub const World = @import("world.zig").World;
+
 test {
+    _ = Clock;
+    _ = entity;
+    _ = events;
+    _ = snapshot;
+    _ = World;
     _ = rng;
     _ = storage;
     _ = jobs;

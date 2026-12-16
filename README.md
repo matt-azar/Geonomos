@@ -2,7 +2,16 @@
 
 Geonomos is an open-source 3D simulation and management game engine in development, written in Zig.
 
-**0.1.0-dev** includes deterministic random streams, allocator-owned grids, parallel jobs, spatial indexing, weighted pathfinding and terrain sampling. The headless example uses it to ask a simple management question. If 64 animals can graze in a second meadow, how many more meals can they find in a day?
+**0.2.0-dev** includes a fixed-step clock, generational entities, scheduled events, versioned saves, deterministic random streams, allocator-owned grids, parallel jobs, spatial indexing, weighted pathfinding and terrain sampling. The headless example uses it to ask a simple management question. If 64 animals can graze in a second meadow, how many more meals can they find in a day?
+
+## Save a simulation and resume it
+
+```sh
+zig build orchard -- --ticks 237 --workers 4 --save orchard.geo
+zig build orchard -- --load orchard.geo --ticks 363 --workers 1
+```
+
+The [orchard](examples/orchard.zig) simulates 1,024 bees competing for nectar. After 600 ticks, the result matches an uninterrupted run even when the worker count changes. See [simulation and saves](docs/simulation.md) for the replay check and APIs.
 
 ## Run the reserve
 
@@ -66,8 +75,8 @@ fn wantsToGraze(seed: u64, animal_id: u64, tick: u64) bool {
 
 | Command | Result |
 | --- | --- |
-| `zig build` | Install both example executables in `zig-out/bin` |
-| `zig build test` | Check the engine modules and both examples |
+| `zig build` | Install the headless example executables in `zig-out/bin` |
+| `zig build test` | Check the engine modules and examples |
 | `zig build bench -Doptimize=ReleaseFast` | Time 4,194,304 streams with one draw each and verify the checksum |
 
 The 3D viewer and game-specific movement rules still live in Dinosaur Park. See the [architecture and contribution guide](docs/architecture.md) and [separation roadmap](docs/separation.md).

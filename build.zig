@@ -14,6 +14,7 @@ pub fn build(b: *std.Build) void {
     inline for (.{
         .{ "reserve", "examples/reserve.zig", "run", "Simulate one day in a reserve" },
         .{ "crossing", "examples/crossing.zig", "crossing", "Plan a crossing through a flooded valley" },
+        .{ "orchard", "examples/orchard.zig", "orchard", "Simulate pollinators and save or restore a checkpoint" },
         .{ "rng-bench", "bench/rng.zig", "bench", "Measure entity stream creation and draws" },
     }) |spec| {
         const program = b.addExecutable(.{
@@ -25,7 +26,9 @@ pub fn build(b: *std.Build) void {
                 .imports = &.{.{ .name = "geonomos", .module = geo }},
             }),
         });
-        b.step(spec[2], spec[3]).dependOn(&b.addRunArtifact(program).step);
+        const run = b.addRunArtifact(program);
+        if (comptime std.mem.eql(u8, spec[2], "orchard")) run.addPassthruArgs();
+        b.step(spec[2], spec[3]).dependOn(&run.step);
         if (comptime !std.mem.eql(u8, spec[2], "bench")) {
             b.installArtifact(program);
             tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = program.root_module })).step);
