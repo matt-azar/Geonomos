@@ -78,6 +78,8 @@ Use the [spatial index](docs/spatial.md) to count nearby visitors, locate the ne
 
 ## Use the library
 
+For a small native game you can modify, [Pine Grove](examples/starter) fits into one source file. Run `python3 tools/check-consumer.py --desktop --package` to build and verify `zig-out/pine-grove.zip`. Extract it and run `zig build run`. Click to plant a tree or clear a plot.
+
 From a Zig project with a package manifest, fetch the development branch. Zig records the revision and package hash in your manifest. The [setup guide](docs/getting-started.md) includes a minimal application, offline packages and a searchable API reference.
 
 ```sh

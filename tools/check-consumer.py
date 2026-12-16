@@ -1,15 +1,18 @@
-"""Test a fresh downstream Zig project, optionally in Godot's native host."""
+"""Test independent Geonomos consumers from a local source package."""
 import argparse
 import gzip
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
 import sys
 import tarfile
 import tempfile
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tools" / "consumer"
@@ -91,7 +94,57 @@ def verify(editor, project, env):
         raise SystemExit(f"Godot consumer check failed ({check.returncode})")
 
 
-def run(root, editor, optimize):
+def starter(root, optimize):
+    """Ship only sources and the pinned archive. Test a fresh extraction."""
+    work = root / "pine_grove"
+    work.mkdir()
+    subprocess.run(["zig", "init", "--minimal"], cwd=work, check=True)
+    shutil.copy2(root / "geonomos.tar.gz", work)
+    subprocess.run(["zig", "fetch", "--save=geonomos", "geonomos.tar.gz"], cwd=work, check=True)
+    for name in ("build.zig", "main.zig", "README.md"):
+        shutil.copy2(ROOT / "examples" / "starter" / name, work)
+    shutil.copy2(ROOT / "LICENSE", work)
+    bundle = root / "pine-grove.zip"
+    files = ["README.md", "LICENSE", "build.zig", "build.zig.zon", "main.zig", "geonomos.tar.gz"]
+    with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as out:
+        for name in files:
+            out.write(work / name, "pine-grove/" + name)
+    with zipfile.ZipFile(bundle) as archive:
+        archive.extractall(root / "extracted")
+    extracted = root / "extracted" / "pine-grove"
+    if (extracted / "geonomos.tar.gz").read_bytes() != (root / "geonomos.tar.gz").read_bytes():
+        raise ValueError("Embedded engine package changed in transit")
+    env = dict(os.environ)
+    if sys.platform == "linux":
+        env.update(SDL_VIDEODRIVER="offscreen", LIBGL_ALWAYS_SOFTWARE="1")
+    subprocess.run(["zig", "build", f"-Doptimize={optimize}"], cwd=extracted, env=env, check=True)
+    exe = "pine-grove.exe" if os.name == "nt" else "pine-grove"
+    subprocess.run([extracted / "zig-out" / "bin" / exe, "--check"], cwd=root,
+                   env=env, timeout=45, check=True)
+
+
+def receipt(root, desktop):
+    """Report local hashes. Only associate the files with a clean commit."""
+    names = ["geonomos.tar.gz"] + (["pine-grove.zip"] if desktop else [])
+    sha = {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in names}
+    manifest = (root / "consumer" / "build.zig.zon").read_text(encoding="utf-8")
+    hashes = re.findall(r'\.hash\s*=\s*"(geonomos-[^"]+)"', manifest)
+    if len(hashes) != 1:
+        raise ValueError("Expected a single Geonomos dependency hash from zig fetch")
+    package_hash = hashes[0]
+    if desktop and package_hash not in (root / "pine_grove" / "build.zig.zon").read_text(encoding="utf-8"):
+        raise ValueError("Desktop and headless clients pinned different package hashes")
+    clean = not subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT)
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip() if clean else None
+    result = {
+        "commit": revision, "zig": subprocess.check_output(["zig", "version"], text=True).strip(),
+        "package_hash": package_hash, "sha256": sha,
+    }
+    (root / "geonomos.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    return names + ["geonomos.json"]
+
+
+def run(root, editor, optimize, desktop):
     package(root / "geonomos.tar.gz")
     work = root / "consumer"
     project = root / "host"
@@ -112,6 +165,8 @@ def run(root, editor, optimize):
     output = work / "zig-out"
     exe = "probe.exe" if os.name == "nt" else "probe"
     subprocess.run([output / "bin" / exe], cwd=project, check=True)
+    if desktop:
+        starter(root, optimize)
     if editor:
         for name in ("project.godot", "verify.gd", "probe.gdextension"):
             shutil.copy2(FIXTURE / name, project)
@@ -122,6 +177,7 @@ def run(root, editor, optimize):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--desktop", action="store_true", help="Build and check the extracted desktop starter")
     parser.add_argument("--godot", nargs="?", const="godot", help="Also test with a Godot 4.7 editor")
     parser.add_argument("--package", action="store_true", help="Keep the tested source archive in zig-out")
     parser.add_argument("--optimize", choices=("debug", "safe", "fast", "small"), default="debug")
@@ -132,9 +188,10 @@ if __name__ == "__main__":
     cache = ROOT / ".zig-cache"
     cache.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="consumer-", dir=cache) as temp:
-        run(Path(temp), editor, opts.optimize)
+        run(Path(temp), editor, opts.optimize, opts.desktop)
         if opts.package:
-            target = ROOT / "zig-out" / "geonomos.tar.gz"
-            target.parent.mkdir(exist_ok=True)
-            os.replace(Path(temp) / "geonomos.tar.gz", target)
-            print(f"Verified {target}")
+            for name in receipt(Path(temp), opts.desktop):
+                target = ROOT / "zig-out" / name
+                target.parent.mkdir(exist_ok=True)
+                os.replace(Path(temp) / name, target)
+                print(f"Verified {target}")

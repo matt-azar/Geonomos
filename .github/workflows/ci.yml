@@ -46,8 +46,8 @@ jobs:
           zig build check-desktop --summary all
           SDL_VIDEODRIVER=offscreen LIBGL_ALWAYS_SOFTWARE=1 zig-out/bin/alder-reach --size 800x540 --ticks 92 --capture zig-out/reserve.png
           test -s zig-out/reserve.png
-      - name: Verify the standalone Zig consumer
-        run: python3 tools/check-consumer.py --package
+      - name: Build fresh headless and desktop consumers from the package
+        run: python3 tools/check-consumer.py --desktop --package
       - name: Verify the public package at the pushed commit
         if: github.event_name == 'push' && github.repository == 'matt-azar/Geonomos'
         run: |
@@ -57,6 +57,8 @@ jobs:
           echo "Published package $remote_hash"
           test -n "$local_hash"
           test "$local_hash" = "$remote_hash"
+          test "$local_hash" = "$(jq -r .package_hash zig-out/geonomos.json)"
+          test "$GITHUB_SHA" = "$(jq -r .commit zig-out/geonomos.json)"
       - name: Test the offline example in Chromium
         run: |
           npm ci --prefix tools --ignore-scripts --no-audit --no-fund

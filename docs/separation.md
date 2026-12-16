@@ -59,6 +59,8 @@ Run the same standalone consumer check as CI from a Geonomos checkout with Zig, 
 python3 tools/check-consumer.py --package
 ```
 
+Add `--desktop` to test [Pine Grove](../examples/starter) as a separate graphical client. The runner generates a new manifest, embeds the local source archive and tests the extracted ZIP. Both clients must pin the same package hash. The [desktop window test](desktop.md#reproduce-the-checks) also exercises the full reserve.
+
 The [runner](../tools/check-consumer.py) creates a temporary directory inside `.zig-cache`. It packages the current contents of tracked files and runs `zig fetch --save` in a second Zig project. Its [build](../tools/consumer/build.zig) uses only the exported package module. This catches missing manifest paths and dependencies that would be invisible to tests run from inside the engine.
 
 The [consumer](../tools/consumer/probe.zig) borrows a 48 × 32 byte map and 49 × 33 float heights. It generates a deterministic crowd, builds a spatial index, computes tile weights in independent chunks and routes around a river. A road bit and the two crossings belong to this small test application. It compares reports from the four-worker CLI and a synchronous native entry point. Each report includes the number of cells, expansion count, full integer cost and every ordered path cell.

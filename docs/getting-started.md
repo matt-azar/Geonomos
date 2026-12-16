@@ -2,6 +2,21 @@
 
 Use Zig 0.17.1. The package has no third-party Zig dependencies. Your application owns the executable, allocator, I/O runtime and game rules. The examples below use a POSIX shell.
 
+## Start with a native game
+
+[Pine Grove](../examples/starter/main.zig) demonstrates window creation, camera picking, instanced geometry and fixed-step growth. It imports only the two public Geonomos modules. With the [desktop runtime requirements](desktop.md) installed, run the following from a Geonomos checkout.
+
+```sh
+python3 tools/check-consumer.py --desktop --package
+unzip zig-out/pine-grove.zip -d zig-out
+cd zig-out/pine-grove
+zig build run
+```
+
+Click a plot to plant or clear a tree. Press Space to pause. The packaging check actually extracts a fresh copy, builds the project and exercises a click and a draw in a hidden native window. The resulting ZIP includes the engine archive pinned by `build.zig.zon`. You can copy it to another machine with Zig and SDL2.
+
+The runner also writes `zig-out/geonomos.json`. It lists the compiler version, Zig package hash and SHA-256 digest of each output. A clean checkout records its commit. A working tree with changes gets a null commit. Each generated starter gets a new Zig project fingerprint, so ZIP digests can vary for the same engine.
+
 ## Start with a blank project
 
 ```sh
