@@ -22,6 +22,7 @@ pub fn build(b: *std.Build) void {
         .{ "reserve", "examples/reserve.zig", "run", "Simulate one day in a reserve" },
         .{ "crossing", "examples/crossing.zig", "crossing", "Plan a crossing through a flooded valley" },
         .{ "orchard", "examples/orchard.zig", "orchard", "Simulate pollinators and save or restore a checkpoint" },
+        .{ "mill", "examples/mill.zig", "mill", "Compare sawmill staffing with limited production and delivery space" },
         .{ "valley", "examples/valley/main.zig", "valley", "Manage an alpine reserve using the same simulation as the 3D demo" },
         .{ "routes", "bench/routes.zig", "bench-routes", "Compare A* and shared routes for 1,024 visitors" },
         .{ "batch", "bench/batch.zig", "bench-batch", "Compare independent paths across one, two and four workers" },

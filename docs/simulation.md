@@ -48,6 +48,8 @@ const ticket = try depot.scheduleAfter(12, .{ .worker = worker, .units = 5 });
 - `scheduleAfter` returns a serial number. Use `queue.cancel(ticket)` for occasional cancellation. `popDue()` returns one due event at a time, earliest tick first and then earliest submission. Resolve its target through `entities.getMut` at delivery time. Scheduling a zero-delay event while draining the queue makes it eligible during that same tick.
 - When workers produce events, use a separate output slice for each chunk and pass those slices in chunk order to `queue.merge`. Each request specifies an absolute tick.
 
+The [sawmill](inventory.md) uses scheduled events to complete production and freight orders. The world saves the reserved inputs, destination space and pending deliveries together.
+
 ## Saves
 
 Call `world.save(allocator, limits)` between simulation steps. The caller owns the returned bytes. `geo.snapshot.replace(dir, io, path, bytes)` writes and syncs a temporary file before replacing the destination. `World.load` constructs a new owner without altering the old one. Validate application rules on the result before swapping. The orchard, for example, checks every live bee has exactly one return flight.

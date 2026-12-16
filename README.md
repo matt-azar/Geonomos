@@ -27,6 +27,10 @@ zig build valley -- --expand --ticks 5400
 
 The expansion increases visits from 133 to 171 and leaves the reserve $248 ahead. [Alder Reach](docs/alder-reach.md) shows how to combine the engine systems and compare changes using the same seed. The [world editing guide](docs/world.md) covers terrain brushes, building previews, undo, picking and movement.
 
+## Run a sawmill
+
+`zig build mill` compares one worker with two under identical demand. A second worker costs $85. The mill is $67 behind at tick 60 and $38 ahead at tick 240. [Inventory and work in progress](docs/inventory.md) explains how to reserve tools, materials and storage space while a job runs.
+
 ## Save a simulation and resume it
 
 ```sh

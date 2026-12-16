@@ -8,6 +8,7 @@
 //! Each module can also be used independently.
 pub const rng = @import("rng.zig");
 pub const storage = @import("storage.zig");
+pub const inventory = @import("inventory.zig");
 pub const jobs = @import("jobs.zig");
 pub const terrain = @import("terrain.zig");
 pub const surface = @import("surface.zig");
@@ -36,6 +37,7 @@ test {
     _ = World;
     _ = rng;
     _ = storage;
+    _ = inventory;
     _ = jobs;
     _ = terrain;
     _ = surface;
