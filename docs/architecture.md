@@ -1,6 +1,6 @@
 # Architecture and contributions
 
-A game imports the `geonomos` Zig module. The module has no dependency on a game, rendering API or global world. Its current public entry point is [src/root.zig](../src/root.zig). Keep simulation code usable from tests, command-line programs and graphical clients.
+A game imports [geonomos](../src/root.zig) for the simulation and [geonomos_desktop](../desktop/root.zig) for the optional native window, frame loop, input, renderer and UI. The simulation has no dependency on a game, rendering API or global world. Keep it usable from tests, command-line programs and graphical clients. See the [desktop guide](desktop.md) for the boundary between the game and the runtime.
 
 ## Replaying a decision
 
@@ -13,7 +13,7 @@ The stream API provides `next()` for a 64-bit integer, `float()` for a fraction 
 ## Making changes
 
 - Add a small use case or test for new public behavior. Keep game rules and assets in the consuming project.
-- Run `zig fmt --check build.zig build.zig.zon src examples bench tools`, `zig build test` and `zig build run` with Zig 0.17.1.
+- Run `zig fmt --check build.zig build.zig.zon src desktop examples bench tools`, `zig build test` and `zig build run` with Zig 0.17.1. For native presentation changes, run `zig build check-desktop` too.
 - Run `zig build check-replay` with Node.js 22.2 or newer to compare the orchard and Alder Reach against the [reference digests](../tools/check-replay.mjs). Treat changes to reference outputs as replay compatibility changes. Explain how existing saves and simulations are affected before updating fixtures.
 - For performance work, run the release benchmark several times on the same hardware. Report the compiler, target, median time and checksum. Wall time varies by machine. The benchmark checks the result independently of timing.
 

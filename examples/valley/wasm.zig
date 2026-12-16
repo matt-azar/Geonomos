@@ -189,26 +189,10 @@ export fn view(x: f32, y: f32, z: f32, yaw: f32, pitch: f32, span: f32, aspect: 
     return &camera;
 }
 
+const inspection = @import("inspection.zig");
 export fn pick(x: f32, y: f32) i32 {
-    if (instance == null or !has_view or !std.math.isFinite(x) or !std.math.isFinite(y)) return -1;
-    const ray = camera.ray(x, y, 100);
-    const s = &game().world.state;
-    var hit = s.field().pick(ray);
-    // Water and deck surfaces can hide the terrain below.
-    if (ray.direction.y < 0) {
-        for ([_]f32{ land.water_level, land.deck_height }) |h| {
-            const t = (h - ray.origin.y) / ray.direction.y;
-            if (t < 0 or (hit != null and t > hit.?.t)) continue;
-            const p = ray.at(t);
-            if (!(p.x >= 0 and p.x < land.width and p.z >= 0 and p.z < land.depth)) continue;
-            const u: usize = @intFromFloat(p.x);
-            const v: usize = @intFromFloat(p.z);
-            if (h == land.deck_height and s.tiles[v * land.width + u] != .bridge) continue;
-            hit = .{ .x = u, .z = v, .point = p, .t = t };
-        }
-    }
-    if (hit) |p| return @intCast(p.z * land.width + p.x);
-    return -1;
+    if (instance == null or !has_view) return -1;
+    return @intCast(inspection.pick(&game().world.state, camera, x, y) orelse return -1);
 }
 
 const Display = @import("display.zig").Display;
@@ -218,18 +202,10 @@ var selection: ?editor.Command = null;
 var allowed = false;
 var uploads: [Kind.count]Upload = undefined;
 
-// A descriptor borrows both slices until the next mutating call. Flags:
-// 1 = dynamic instances, 2 = dynamic mesh, 4 = blend,
-// 8 = skip shadow pass, 16 = material changes with time,
-// 32 = two-sided, 64 = small detail omitted in preview mode,
-// 128 = foreground may be cut away around a followed subject.
-const Upload = extern struct {
-    vertices: [*]const geo.scene.Vertex,
-    vertex_count: usize,
-    instances: [*]const geo.scene.Instance,
-    instance_count: usize,
-    flags: u32,
-};
+const Upload = geo.scene.Draw;
+comptime {
+    if (@sizeOf(Upload) != 20) @compileError("expected five WebAssembly words per draw");
+}
 
 export fn select(tool: u32, from: u32, to: u32) i32 {
     unselect();
@@ -266,118 +242,36 @@ fn draw(d: *Display) !void {
     if (subject) |id| {
         try d.follow(game(), id);
     } else try d.mark(game(), selection, allowed);
-    for (&d.batches, &uploads, 0..) |*b, *out, i| {
-        const kind = std.enums.fromInt(Kind, i).?;
-        const vertices = b.mesh.vertices.items;
-        const instances = b.instances.items;
-        out.* = .{
-            .vertices = vertices.ptr,
-            .vertex_count = vertices.len,
-            .instances = instances.ptr,
-            .instance_count = instances.len,
-            .flags = switch (kind) {
-                .marker => 1 | 2 | 4 | 8,
-                .shadow => 1 | 4 | 8,
-                .water => 8 | 16,
-                .grass, .flowers, .rushes => 8 | 32 | 64,
-                .trail => 8,
-                .tower, .cabin, .sign => 32 | 128,
-                .fir, .alder, .rock => 128,
-                else => if (i >= Kind.dynamic) 1 else 0,
-            },
-        };
-    }
+    d.draws(&uploads);
 }
 
 export fn sim_seconds() f32 {
-    const c = &game().world.clock;
-    const n: f64 = @floatFromInt(c.tick % (3600 * reserve.hz));
-    return @floatCast((n + c.alpha()) / reserve.hz);
+    return inspection.seconds(game());
 }
 
 export fn inspect(x: f32, y: f32) i32 {
     unselect();
-    var cell = pick(x, y);
-    if (!has_view or instance == null or !std.math.isFinite(x) or !std.math.isFinite(y)) return cell;
-    const ray = camera.ray(x, y, 100);
-    const s = &game().world.state;
-    var nearest: f32 = if (s.field().pick(ray)) |hit| hit.t else std.math.inf(f32);
-    for (0..game().paths.len + 1) |j| {
-        const i = if (j == 0) land.lodge else game().paths.towers[j - 1];
-        const p = land.center(i).plus(.init(0, s.floor(i), 0));
-        const half = if (j == 0) geo.geometry.Vec3.init(1.32, 1.95, 0.96) else geo.geometry.Vec3.init(0.62, 2.6, 0.62);
-        const box = geo.geometry.Bounds{ .min = p.minus(.init(half.x, 0, half.z)), .max = p.plus(half) };
-        const hit = box.intersect(ray) orelse continue;
-        if (hit < nearest) {
-            nearest = hit;
-            cell = @intCast(i);
-        }
-    }
-    for (game().world.entities.rows()) |row| {
-        const basis = Display.pose(game(), row.value, row.id.slot);
-        const inverse = basis.inverse() orelse continue;
-        const bounds: geo.geometry.Bounds = if (row.value.deer)
-            .{ .min = .init(-0.24, 0, -0.42), .max = .init(0.24, 0.96, 0.58) }
-        else
-            .{ .min = .init(-0.23, 0, -0.20), .max = .init(0.23, 0.76, 0.20) };
-        const hit = bounds.intersect(inverse.ray(ray)) orelse continue;
-        if (hit < nearest) {
-            nearest = hit;
-            cell = @intCast(row.value.walk.cell);
-            subject = row.id;
-        }
-    }
-    return cell;
+    if (instance == null or !has_view) return -1;
+    const hit = inspection.inspect(game(), camera, x, y) orelse return -1;
+    subject = hit.subject;
+    return @intCast(hit.cell);
 }
 
-/// Select the next guest or deer in stable slot order. Retain the generation
-/// in Zig so a departing guest cannot silently switch the camera to a new one.
 export fn observe_next(deer: u32) i32 {
     if (instance == null or deer > 1) return -1;
-    const after = if (subject) |id| id.slot + 1 else 0;
-    var first: ?geo.entity.Id = null;
-    var next: ?geo.entity.Id = null;
-    for (game().world.entities.rows()) |row| {
-        if (row.value.deer != (deer != 0)) continue;
-        if (first == null or row.id.slot < first.?.slot) first = row.id;
-        if (row.id.slot >= after and (next == null or row.id.slot < next.?.slot)) next = row.id;
-    }
-    const id = next orelse first orelse return -1;
+    const id = inspection.nextActor(game(), subject, deer != 0) orelse return -1;
     selection = null;
     subject = id;
     return @intCast(game().world.entities.get(id).?.walk.cell);
 }
 
-// Three f32 position components, then six u32 values. A transient view,
-// valid until another call. Field order also appears in controls.js.
-const Observation = extern struct {
-    position: geo.geometry.Vec3,
-    deer: u32,
-    moving: u32,
-    cell: u32,
-    goal: u32,
-    wait: u32,
-    remaining: u32,
-};
-var info: Observation = undefined;
-
-export fn observe() ?*const Observation {
-    const id = subject orelse return null;
-    const g = game();
-    const actor = g.world.entities.get(id) orelse {
+// Three f32 position components, then six u32 values. Valid until
+// another call. Field order also appears in controls.js.
+var info: inspection.Observation = undefined;
+export fn observe() ?*const inspection.Observation {
+    info = inspection.observe(game(), subject orelse return null) orelse {
         subject = null;
         return null;
-    };
-    var buffer: [land.count]u32 = undefined;
-    const trip = g.journey(id, &buffer) catch unreachable;
-    info = .{
-        .position = Display.pose(g, actor.*, id.slot).pos,
-        .deer = @intFromBool(actor.deer),
-        .moving = @intFromBool(actor.walk.moving()),
-        .cell = actor.walk.cell,
-        .goal = actor.goal,
-        .wait = actor.wait,
-        .remaining = if (trip) |journey| journey.ticks else 0,
     };
     return &info;
 }

@@ -75,6 +75,8 @@ The script builds the expansion through the host interface, checks a preview and
 
 ## Play the 3D version
 
+Run `zig build play` for the standalone game. See [desktop controls, saves and captures](desktop.md). Both graphical versions use the same world, animated models, picking logic and material shaders.
+
 Run `zig build web` with Zig 0.17.1 and Python 3. Open `zig-out/web/alder-reach.html` with a WebGL 2 browser. The package contains its WebAssembly module, renderer, artwork, controls and sound generator. It makes no network requests. If your browser blocks local HTML files, run `python3 -m http.server 8000 --bind 127.0.0.1 --directory zig-out/web` from this repository and visit [the local file](http://127.0.0.1:8000/alder-reach.html).
 
 Try building the expansion above. Select **Trail** and drag south from the existing path at (23, 18) to (23, 21), using the one-based coordinates shown by Inspect. Add a **Lookout** at (23, 22). Inspect the new tower to check the present admission price. Finish with three open lookouts and 25 sightings. You can keep playing after meeting both goals.

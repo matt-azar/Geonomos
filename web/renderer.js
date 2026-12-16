@@ -1,7 +1,7 @@
 // Optional WebGL 2 backend for Geonomos scene batches. Each host provides
 // its own material functions. Programs and GPU buffers belong to one context.
 class GeoRenderer {
-    constructor(canvas, material, light, shadowSize = 2048) {
+    constructor(canvas, shaders, material, light, shadowSize = 2048) {
         const gl = canvas.getContext('webgl2', {
             alpha: false, antialias: false, powerPreference: 'high-performance',
         });
@@ -11,104 +11,13 @@ class GeoRenderer {
         this.light = light;
         this.version = null;
         this.shadowSize = Math.min(shadowSize, gl.getParameter(gl.MAX_TEXTURE_SIZE));
-        const layout = `#version 300 es
-            precision highp float;
-            layout(location=0) in vec3 vertex;
-            layout(location=1) in vec3 normal;
-            layout(location=2) in vec4 color;
-            layout(location=3) in vec3 axisX;
-            layout(location=4) in vec3 axisY;
-            layout(location=5) in vec3 axisZ;
-            layout(location=6) in vec3 origin;
-            layout(location=7) in vec4 tint;
-            uniform vec3 sunCenter;
-            uniform mat3 sunView;
-        `;
-        this.depth = this.program(layout + `
-            void main() {
-                vec3 world = mat3(axisX, axisY, axisZ) * vertex + origin;
-                gl_Position = vec4(sunView * (world - sunCenter), 1.);
-            }
-        `, `#version 300 es
-            precision highp float;
-            void main() {}
-        `);
-        this.lit = this.program(layout + `
-            uniform vec3 center;
-            uniform mat3 camera;
-            uniform float time;
-            out vec3 surface;
-            out vec3 face;
-            out vec3 pigment;
-            out vec3 local;
-            out vec3 lightPosition;
-            flat out int tag;
-        ` + material.vertex + `
-            void main() {
-                tag = int(round(color.w * 255.));
-                local = vertex;
-                surface = mat3(axisX, axisY, axisZ) * vertex + origin;
-                mat3 cofactor = mat3(cross(axisY, axisZ), cross(axisZ, axisX), cross(axisX, axisY));
-                face = normalize(cofactor * normal);
-                pigment = color.rgb * tint.rgb;
-                deform();
-                lightPosition = (sunView * (surface - sunCenter)) * .5 + .5;
-                gl_Position = vec4(camera * (surface - center), 1.);
-            }
-        `, `#version 300 es
-            precision highp float;
-            precision highp sampler2DShadow;
-            uniform sampler2DShadow sunDepth;
-            uniform vec3 light;
-            uniform vec3 view;
-            uniform vec3 center;
-            uniform float focusRadius;
-            uniform float time;
-            uniform float texel;
-            uniform bool preview;
-            in vec3 surface;
-            in vec3 face;
-            in vec3 pigment;
-            in vec3 local;
-            in vec3 lightPosition;
-            flat in int tag;
-            out vec4 pixel;
-            float visibility(float cosine) {
-                vec3 p = lightPosition;
-                if (any(lessThan(p, vec3(0.))) || any(greaterThan(p, vec3(1.)))) return 1.;
-                p.z -= .00013 + .00044 * (1. - max(0., cosine));
-                if (preview) return texture(sunDepth, p);
-                float f = texel * .73;
-                return .25 * (
-                    texture(sunDepth, p + vec3(-f, -f, 0.)) +
-                    texture(sunDepth, p + vec3( f, -f, 0.)) +
-                    texture(sunDepth, p + vec3(-f,  f, 0.)) +
-                    texture(sunDepth, p + vec3( f,  f, 0.)));
-            }
-            vec3 diffuse(vec3 base, vec3 n) {
-                float cosine = dot(n, light);
-                float sun = max(0., cosine) * visibility(cosine);
-                vec3 ambient = mix(vec3(.42,.36,.32), vec3(.62,.73,.83), n.y * .5 + .5);
-                return base * (ambient + sun * vec3(.55, .48, .34));
-            }
-        ` + material.fragment + `
-            void main() {
-                // Clear only foreground fragments of opt-in scenery. A
-                // screen-stable dither softens the edge without sorting
-                // transparent surfaces or affecting the shadow map.
-                if (focusRadius > 0.) {
-                    vec3 offset = surface - center;
-                    float depth = dot(offset, view);
-                    vec3 plane = offset - depth * view;
-                    float r2 = dot(plane, plane) / (focusRadius * focusRadius);
-                    if (depth > -.4 && r2 < 1.) {
-                        float noise = fract(52.982 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711,.00584))));
-                        if (smoothstep(.48, 1., r2) <= noise) discard;
-                    }
-                }
-                pixel = shade();
-            }
-        `);
+        const preamble = '#version 300 es\nprecision highp float;\n';
+        const layout = preamble + shaders.layout;
+        this.depth = this.program(layout + shaders.depth, preamble + 'void main() {}');
+        this.lit = this.program(
+            layout + shaders.lit + material.vertex,
+            preamble + 'precision highp sampler2DShadow;\n' + shaders.surface + material.fragment,
+        );
 
         this.texture = gl.createTexture();
         this.fbo = gl.createFramebuffer();

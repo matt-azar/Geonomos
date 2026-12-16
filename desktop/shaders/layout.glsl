@@ -1,0 +1,10 @@
+layout(location=0) in vec3 vertex;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec4 color;
+layout(location=3) in vec3 axisX;
+layout(location=4) in vec3 axisY;
+layout(location=5) in vec3 axisZ;
+layout(location=6) in vec3 origin;
+layout(location=7) in vec4 tint;
+uniform vec3 sunCenter;
+uniform mat3 sunView;

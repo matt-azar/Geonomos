@@ -10,6 +10,50 @@ pub fn build(b: *std.Build) void {
     });
     const tests = b.step("test", "Test engine modules and headless examples");
     tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = geo })).step);
+    const desktop = b.addModule("geonomos_desktop", .{
+        .root_source_file = b.path("desktop/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+        .imports = &.{.{ .name = "geonomos", .module = geo }},
+    });
+    tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = desktop })).step);
+    const game = b.addExecutable(.{
+        .name = "alder-reach",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("examples/valley/desktop.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "geonomos", .module = geo },
+                .{ .name = "geonomos_desktop", .module = desktop },
+            },
+        }),
+    });
+    b.step("desktop", "Install the standalone Alder Reach desktop executable").dependOn(&b.addInstallArtifact(game, .{}).step);
+    tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = game.root_module })).step);
+    const launch = b.addRunArtifact(game);
+    launch.addPassthruArgs();
+    b.step("play", "Run Alder Reach in a native window").dependOn(&launch.step);
+    const host_test = b.addRunArtifact(b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("examples/valley/check_desktop.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "geonomos", .module = geo },
+                .{ .name = "geonomos_desktop", .module = desktop },
+            },
+        }),
+        .filters = &.{"full native window"},
+    }));
+    host_test.has_side_effects = true;
+    host_test.setEnvironmentVariable("SDL_AUDIODRIVER", "dummy");
+    if (target.result.os.tag == .linux) {
+        host_test.setEnvironmentVariable("SDL_VIDEODRIVER", "offscreen");
+        host_test.setEnvironmentVariable("LIBGL_ALWAYS_SOFTWARE", "1");
+    }
+    b.step("check-desktop", "Test the standalone game in a hidden SDL2 window").dependOn(&host_test.step);
     const api = b.addLibrary(.{ .name = "geonomos", .root_module = geo });
     const reference = b.addInstallDirectory(.{
         .source_dir = api.getEmittedDocs(),
@@ -88,9 +132,11 @@ pub fn build(b: *std.Build) void {
     bundle.addFileArg(wasm.getEmittedBin());
     const document = bundle.addOutputFileArg("alder-reach.html");
     for ([_][]const u8{
-        "web/renderer.js",                 "web/input.js",                     "web/audio.js",
-        "examples/valley/web/controls.js", "examples/valley/web/materials.js", "examples/valley/web/icons.svg",
-        "examples/valley/web/style.css",   "examples/valley/web/app.js",
+        "web/renderer.js",                     "web/input.js",                       "web/audio.js",
+        "examples/valley/web/controls.js",     "examples/valley/web/icons.svg",      "desktop/shaders/layout.glsl",
+        "desktop/shaders/depth.glsl",          "desktop/shaders/lit.glsl",           "desktop/shaders/surface.glsl",
+        "examples/valley/shaders/deform.glsl", "examples/valley/shaders/shade.glsl", "examples/valley/web/style.css",
+        "examples/valley/web/app.js",
     }) |asset| bundle.addFileArg(b.path(asset));
     const web = b.step("web", "Build the offline interactive WebGL 2 reserve");
     web.dependOn(&web_wasm.step);

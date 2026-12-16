@@ -68,7 +68,8 @@ function reason() { return reasons[errorName()] || 'Could not apply that change'
 function startRenderer() {
     const p = w.view(20, 1, 16, -1.03, .91, 60, 1);
     const sun = new Float32Array(w.memory.buffer, p, 14).slice();
-    renderer = new GeoRenderer(scene, valleyMaterials, {camera:sun, range:65}, mobile() ? 1024 : 2048);
+    const material = {vertex:shaders.deform, fragment:shaders.shade};
+    renderer = new GeoRenderer(scene, shaders, material, {camera:sun, range:65}, mobile() ? 1024 : 2048);
     orbit.dirty = true;
     resize();
 }

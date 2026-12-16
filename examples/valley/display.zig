@@ -1,5 +1,5 @@
 //! Presentation reads a completed simulation tick. This file works on any
-//! target, while the JavaScript host just uploads the resulting batches.
+//! target. Native and browser renderers consume the same batches.
 const std = @import("std");
 const geo = @import("geonomos");
 const land = @import("land.zig");
@@ -31,7 +31,7 @@ fn surface(field: geo.terrain.HeightField, x: f32, z: f32) f32 {
 
 pub const Display = struct {
     batches: [Kind.count]Batch,
-    version: ?u32 = null,
+    version: ?u64 = null,
 
     pub fn init(a: std.mem.Allocator) !Display {
         var d = Display{ .batches = @splat(.init(a)) };
@@ -46,6 +46,22 @@ pub const Display = struct {
     }
     pub fn get(self: *Display, kind: Kind) *Batch {
         return &self.batches[@backingInt(kind)];
+    }
+
+    pub fn draws(self: *const Display, out: *[Kind.count]geo.scene.Draw) void {
+        for (&self.batches, out, 0..) |*batch, *dest, i| {
+            const kind = std.enums.fromInt(Kind, @as(u32, @intCast(i))).?;
+            dest.* = .fromBatch(batch, switch (kind) {
+                .marker => .{ .moving = true, .changing_mesh = true, .blend = true, .no_shadow = true },
+                .shadow => .{ .moving = true, .blend = true, .no_shadow = true },
+                .water => .{ .no_shadow = true, .animated = true },
+                .grass, .flowers, .rushes => .{ .no_shadow = true, .two_sided = true, .detail = true },
+                .trail => .{ .no_shadow = true },
+                .tower, .cabin, .sign => .{ .two_sided = true, .cutaway = true },
+                .fir, .alder, .rock => .{ .cutaway = true },
+                else => .{ .moving = i >= Kind.dynamic },
+            });
+        }
     }
 
     fn place(self: *Display, kind: Kind, frame: Frame, tint: Color) !void {
@@ -82,7 +98,7 @@ pub const Display = struct {
         };
     }
 
-    pub fn landscape(self: *Display, s: *const land.State, version: u32) !void {
+    pub fn landscape(self: *Display, s: *const land.State, version: u64) !void {
         if (self.version == version) return;
         self.version = null;
         for (self.batches[0..Kind.dynamic]) |*group| group.reset();

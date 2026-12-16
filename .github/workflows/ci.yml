@@ -23,7 +23,7 @@ jobs:
       - name: Build and test
         run: |
           test "$(zig version)" = 0.17.1
-          zig fmt --check build.zig build.zig.zon src examples bench tools
+          zig fmt --check build.zig build.zig.zon src desktop examples bench tools
           zig build
           zig build test --summary all
           zig build docs
@@ -38,6 +38,14 @@ jobs:
           zig build bench-batch -Doptimize=ReleaseFast
           zig build bench-dispatch -Doptimize=ReleaseFast
           zig build bench-spatial -Doptimize=ReleaseFast
+      - name: Test the standalone desktop game
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libsdl2-2.0-0 libegl1 libgl1-mesa-dri
+          zig build desktop
+          zig build check-desktop --summary all
+          SDL_VIDEODRIVER=offscreen LIBGL_ALWAYS_SOFTWARE=1 zig-out/bin/alder-reach --size 800x540 --ticks 92 --capture zig-out/reserve.png
+          test -s zig-out/reserve.png
       - name: Verify the standalone Zig consumer
         run: python3 tools/check-consumer.py --package
       - name: Verify the public package at the pushed commit

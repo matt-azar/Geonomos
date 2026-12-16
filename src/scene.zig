@@ -37,6 +37,40 @@ pub const Color = extern struct {
 
 pub const Vertex = extern struct { position: Vec3, normal: Vec3, color: Color };
 pub const Instance = extern struct { transform: Transform, tint: Color = .white };
+
+/// Renderer hints shared by the native and WebGL backends. The low eight
+/// bits also form the web descriptor flags. A scene revision invalidates
+/// all cached data, including shadows and stationary instance lists.
+pub const Style = packed struct(u32) {
+    moving: bool = false,
+    changing_mesh: bool = false,
+    blend: bool = false,
+    no_shadow: bool = false,
+    animated: bool = false,
+    two_sided: bool = false,
+    detail: bool = false,
+    cutaway: bool = false,
+    reserved: u24 = 0,
+};
+
+/// A short-lived, non-owning view. The host may use the original batch,
+/// separate slices, or a subset of the instances for a second view.
+pub const Draw = extern struct {
+    vertices: [*]const Vertex,
+    vertex_count: usize,
+    instances: [*]const Instance,
+    instance_count: usize,
+    style: Style,
+
+    pub fn init(vertices: []const Vertex, instances: []const Instance, style: Style) Draw {
+        return .{ .vertices = vertices.ptr, .vertex_count = vertices.len, .instances = instances.ptr, .instance_count = instances.len, .style = style };
+    }
+
+    pub fn fromBatch(batch: *const Batch, style: Style) Draw {
+        return init(batch.mesh.vertices.items, batch.instances.items, style);
+    }
+};
+
 pub const Ring = struct { y: f32, radius: f32 };
 
 pub const Mesh = struct {
@@ -56,7 +90,10 @@ pub const Mesh = struct {
 
     /// Compute local bounds once for a mesh that will be reused across views.
     pub fn bounds(self: *const Mesh) ?geometry.Bounds {
-        const items = self.vertices.items;
+        return boundsOf(self.vertices.items);
+    }
+
+    pub fn boundsOf(items: []const Vertex) ?geometry.Bounds {
         if (items.len == 0) return null;
         var lo = items[0].position;
         var hi = lo;
@@ -180,6 +217,22 @@ pub const Batch = struct {
 };
 
 const t = std.testing;
+
+test "draw views borrow the data and preserve the renderer ABI" {
+    var b = Batch.init(t.allocator);
+    defer b.deinit();
+    try b.mesh.box(.identity, .white);
+    try b.place(.identity, .white);
+    const draw = Draw.fromBatch(&b, .{ .moving = true, .blend = true, .two_sided = true, .cutaway = true });
+    try t.expect(draw.vertices == b.mesh.vertices.items.ptr);
+    try t.expect(draw.instances == b.instances.items.ptr);
+    try t.expectEqual(36, draw.vertex_count);
+    try t.expectEqual(1, draw.instance_count);
+    try t.expectEqual(@as(u32, 165), @as(u32, @bitCast(draw.style)));
+    try t.expectEqual(4 * @sizeOf(usize), @offsetOf(Draw, "style"));
+    try t.expectEqual(28, @sizeOf(Vertex));
+    try t.expectEqual(52, @sizeOf(Instance));
+}
 test "mesh winding, face normals, seams and instance reuse" {
     var batch = Batch.init(t.allocator);
     defer batch.deinit();

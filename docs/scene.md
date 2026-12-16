@@ -65,6 +65,8 @@ For reproducibility, use the simulation tick plus `Clock.alpha()` for animation.
 
 ## Send a scene to a browser
 
+The [native renderer](desktop.md) consumes the same `scene.Draw` records directly from Zig. Both clients share the [lighting functions](../desktop/shaders) and the example's [material functions](../examples/valley/shaders).
+
 The optional [WebGL 2 renderer](../web/renderer.js) consumes batches through a narrow [WebAssembly adapter](../examples/valley/wasm.zig). A vertex occupies 28 bytes, an instance 52. Each descriptor holds five little-endian 32-bit words in order. These are the vertex byte address, vertex count, instance byte address, instance count and flags. A memory growth can invalidate all JavaScript typed arrays, so acquire views after the last allocating call and copy persistent values such as camera vectors.
 
 The renderer builds a depth map from all static shadow casters when the landscape version changes. For the color pass, use `mesh.bounds()` and `batch.visible(camera, bounds, margin, output)` to drop instances outside the camera's projected rectangle. Bounds include translation, rotation and scale. Set a margin for shader displacement. The test is conservative, and it does not consider occlusion by other meshes.

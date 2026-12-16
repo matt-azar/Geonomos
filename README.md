@@ -2,13 +2,21 @@
 
 Geonomos is an open-source 3D simulation and management game engine in development, written in Zig.
 
-**0.5.0-dev** runs headless with **Zig 0.17.1**. Build a world with stable entities, scheduled events and deterministic random streams. Record and replay decisions, route crowds across editable terrain or render a scene with the optional WebGL 2 host.
+**0.6.0-dev** runs as a native desktop game, a headless simulation or a WebAssembly application. Build a world with stable entities, scheduled events and deterministic random streams. Record and replay decisions, route crowds and edit terrain in real time. Use **Zig 0.17.1**.
 
 ## Manage Alder Reach
 
 ![Guests crossing a river between forest lookouts in Alder Reach](docs/alder-reach.jpg)
 
-Build a playable, offline nature reserve with Zig 0.17.1 and Python 3.
+Run the reserve in a native window. The [desktop runtime](docs/desktop.md) needs SDL2 and OpenGL 3.3. No editor, browser or game checkout is required.
+
+```sh
+zig build play
+```
+
+Press **F1** for the guide. Drag to lay trails, add a lookout and select a visitor to follow their journey. `zig build desktop` installs the standalone executable in `zig-out/bin`.
+
+For an offline browser copy, use Zig 0.17.1 and Python 3.
 
 ```sh
 zig build web
@@ -108,6 +116,7 @@ fn wantsToGraze(seed: u64, animal_id: u64, tick: u64) bool {
 | --- | --- |
 | `zig build` | Install the headless example executables in `zig-out/bin` |
 | `zig build test` | Check the engine modules and examples |
+| `zig build check-desktop` | Exercise a native window, real input queue, rendering, edits, saves and replay |
 | `zig build check-replay` | Compare native and WebAssembly simulations with six reference hashes using Node.js 22.2+ |
 | `python3 tools/check-consumer.py --package` | Verify a fresh consumer and write `zig-out/geonomos.tar.gz` |
 | `zig build docs` | Generate the searchable Zig API reference in `zig-out/docs` |
