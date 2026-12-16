@@ -35,6 +35,7 @@ export fn io_capacity() u32 {
 fn replace(next: reserve.Game) i32 {
     if (instance) |*current| current.deinit();
     instance = next;
+    selection = null;
     revision +%= 1;
     return 0;
 }
@@ -87,12 +88,14 @@ export fn edit(tool: u32, start_cell: u32, end_cell: u32, commit: u32) i32 {
     };
     const price = game().build(cmd, commit != 0) catch |e| return fail(e);
     revision +%= commit;
+    if (commit != 0) selection = null;
     return @intCast(price);
 }
 
 export fn undo() i32 {
     if (instance == null) return fail(error.NotStarted);
     const price = game().undo() catch |e| return fail(e);
+    selection = null;
     revision +%= 1;
     return @intCast(price);
 }
@@ -174,4 +177,99 @@ export fn pick(x: f32, y: f32) i32 {
     }
     if (hit) |p| return @intCast(p.z * land.width + p.x);
     return -1;
+}
+
+const Display = @import("display.zig").Display;
+const Kind = @import("models.zig").Kind;
+var display: ?Display = null;
+var selection: ?editor.Command = null;
+var allowed = false;
+var uploads: [Kind.count]Upload = undefined;
+
+// A descriptor borrows both slices until the next mutating call. Flags:
+// 1 = dynamic instances, 2 = dynamic mesh, 4 = blend, 8 = skip shadow pass.
+const Upload = extern struct {
+    vertices: [*]const geo.scene.Vertex,
+    vertex_count: usize,
+    instances: [*]const geo.scene.Instance,
+    instance_count: usize,
+    flags: u32,
+};
+
+export fn select(tool: u32, from: u32, to: u32) i32 {
+    selection = null;
+    if (from >= land.count or to >= land.count) return 0;
+    if (tool > 255) return fail(error.InvalidCommand);
+    const kind = std.enums.fromInt(editor.Tool, @as(u8, @intCast(tool))) orelse return fail(error.InvalidCommand);
+    const price = if (kind != .inspect) edit(tool, from, to, 0) else 0;
+    allowed = price >= 0;
+    selection = .{ .tool = kind, .start = from, .end = to };
+    return price;
+}
+
+export fn batch_count() u32 {
+    return Kind.count;
+}
+
+export fn frame() ?[*]const Upload {
+    if (instance == null) return null;
+    if (display == null) display = Display.init(a) catch |e| {
+        _ = fail(e);
+        return null;
+    };
+    const d = &display.?;
+    draw(d) catch |e| {
+        _ = fail(e);
+        return null;
+    };
+    return &uploads;
+}
+
+fn draw(d: *Display) !void {
+    try d.landscape(&game().world.state, revision);
+    try d.animate(game());
+    try d.mark(game(), selection, allowed);
+    for (&d.batches, &uploads, 0..) |*b, *out, i| {
+        const kind = std.enums.fromInt(Kind, i).?;
+        const vertices = b.mesh.vertices.items;
+        const instances = b.instances.items;
+        out.* = .{
+            .vertices = vertices.ptr,
+            .vertex_count = vertices.len,
+            .instances = instances.ptr,
+            .instance_count = instances.len,
+            .flags = switch (kind) {
+                .marker => 1 | 2 | 4 | 8,
+                .shadow => 1 | 4 | 8,
+                .water, .grass, .flowers, .rushes, .trail => 8,
+                else => if (i >= Kind.dynamic) 1 else 0,
+            },
+        };
+    }
+}
+
+export fn sim_seconds() f32 {
+    const c = &game().world.clock;
+    const n: f64 = @floatFromInt(c.tick % (3600 * reserve.hz));
+    return @floatCast((n + c.alpha()) / reserve.hz);
+}
+
+export fn inspect(x: f32, y: f32) i32 {
+    var cell = pick(x, y);
+    if (!has_view or instance == null) return cell;
+    const ray = camera.ray(x, y, 100);
+    const s = &game().world.state;
+    var nearest: f32 = if (s.field().pick(ray)) |hit| hit.t else std.math.inf(f32);
+    for (0..game().paths.len + 1) |j| {
+        const i = if (j == 0) land.lodge else game().paths.towers[j - 1];
+        const p = land.center(i).plus(.init(0, s.floor(i), 0));
+        const half = if (j == 0) geo.geometry.Vec3.init(1.32, 1.95, 0.96) else geo.geometry.Vec3.init(0.62, 2.6, 0.62);
+        const box = geo.geometry.Bounds{ .min = p.minus(.init(half.x, 0, half.z)), .max = p.plus(half) };
+        const hit = box.intersect(ray) orelse continue;
+        if (hit < nearest) {
+            nearest = hit;
+            cell = @intCast(i);
+        }
+    }
+    return cell;
 }

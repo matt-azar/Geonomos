@@ -196,3 +196,8 @@ fn allocationScenario(a: std.mem.Allocator) !void {
 test "failed staging and restore release all allocations" {
     try t.checkAllAllocationFailures(t.allocator, allocationScenario, .{});
 }
+
+test {
+    _ = @import("models.zig");
+    _ = @import("display.zig");
+}

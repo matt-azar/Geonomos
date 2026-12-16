@@ -63,4 +63,19 @@ for (const yaw of [0, 0.57, 3, 5]) {
         assert.equal(w.pick(0, 0), i);
     }
 }
+// Check borrowed arrays after the first frame grows linear memory.
+const state = bytes();
+const ptr = w.frame();
+assert.ok(ptr);
+const descriptors = new Uint32Array(w.memory.buffer, ptr, 5 * w.batch_count());
+let triangles = 0;
+for (let i = 0; i < descriptors.length; i += 5) {
+    const [vertices, count, instances, copies] = descriptors.subarray(i, i + 5);
+    assert.equal(count % 3, 0);
+    assert.ok(vertices + count * 28 <= w.memory.buffer.byteLength);
+    assert.ok(instances + copies * 52 <= w.memory.buffer.byteLength);
+    triangles += count * copies / 3;
+}
+assert.ok(triangles > 0);
+assert.deepEqual(bytes(), state);
 console.log('Native and WebAssembly snapshots match at ticks 311 and 900.');
