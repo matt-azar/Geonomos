@@ -17,10 +17,8 @@ const CostSurvey = struct {
                 self.weights[i] = 0;
                 continue;
             }
-            var nearby = self.visitors.near(x, z, 1.5) catch unreachable;
-            var weight: u16 = 1;
-            while (nearby.next() != null) weight += 1;
-            self.weights[i] = weight;
+            const nearby = self.visitors.count(.{ .x = x, .z = z, .radius = 1.5 }) catch unreachable;
+            self.weights[i] = @intCast(1 + nearby);
         }
     }
 };

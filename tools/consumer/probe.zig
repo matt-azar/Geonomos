@@ -24,10 +24,8 @@ const Translation = struct {
             const y = ctx.field.heightAt(x, z);
             ctx.weights[i] = 0;
             if (base == 0 or !(y >= 0 and y < 10)) continue;
-            var nearby = ctx.crowds.near(x, z, 2.8) catch unreachable;
-            var congestion: u16 = 0;
-            while (nearby.next()) |_| congestion += 1;
-            ctx.weights[i] = base + congestion + @as(u16, @intFromFloat(y));
+            const congestion = ctx.crowds.count(.{ .x = x, .z = z, .radius = 2.8 }) catch unreachable;
+            ctx.weights[i] = base + @as(u16, @intCast(congestion)) + @as(u16, @intFromFloat(y));
         }
     }
 };

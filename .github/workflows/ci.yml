@@ -48,6 +48,7 @@ jobs:
           zig build bench -Doptimize=ReleaseFast
           zig build bench-routes -Doptimize=ReleaseFast
           zig build bench-batch -Doptimize=ReleaseFast
+          zig build bench-spatial -Doptimize=ReleaseFast
       - name: Test the offline example in Chromium
         run: |
           npm ci --prefix tools --ignore-scripts --no-audit --no-fund

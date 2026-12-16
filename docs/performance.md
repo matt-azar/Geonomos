@@ -57,3 +57,17 @@ On the Linux VM above, medians of four runs of that seven-sample test were as fo
 | 512 × 512 | 48 | 323.55 | 172.90 | 139.33 | `ee4cf2259ade2d92` |
 
 The main node array now uses 16 bytes per cell. Repeating both workloads with a 24-byte version in alternating order produced the same checksums. Four-worker medians for that version were 32.87 ms and 129.94 ms respectively. The memory reduction is predictable. Its timing effect varied by workload. Both tests used zero caller retries after warm-up. Use `retainedBytes()` to track the actual array capacities for the workload you supply. The [navigation guide](navigation.md#independent-destinations) covers storage lifetimes and retries.
+
+## Filtered neighborhoods
+
+Run `zig build bench-spatial -Doptimize=ReleaseFast`. This [independent benchmark](../bench/spatial.zig) places 8,192 agents at fractional positions. Each agent excludes its own ID and one flag bit, queries a 14-unit radius and sees about 9.5 eligible neighbors on average. The workload yields 77,920 ordered matches with checksum `6267e7215bdd5128`. The index already exists at the start of each sample.
+
+| Operation across 8,192 agents | Median ms |
+| --- | ---: |
+| Count by iterating full entries | 3.03 |
+| Count only | 1.33 |
+| Collect IDs into one reusable buffer | 1.54 |
+| Store all neighborhoods, one worker | 2.94 |
+| Store all neighborhoods, four workers | 1.59 |
+
+These are medians of six runs on the VM above. Each run rotates operation order and reports a median of nine samples. Counting and collecting evaluate flag, ID and distance predicates together. An earlier version that skipped the distance test on a rejected flag took 3.26 ms to count and 3.41 ms to collect on this mixed population. The [cached lists](spatial.md#cache-a-set-of-lists) need both a count and a fill pass. Use them when multiple systems need the same results. For one pass the individual queries use less memory.

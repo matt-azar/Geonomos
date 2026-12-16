@@ -60,7 +60,7 @@ zig build crossing
 
 The [crossing example](examples/crossing.zig) samples terrain and counts nearby visitors to set the cost of each cell. It then finds a route to the other bank, opens a bridge and searches again. With 96 visitors the trip drops from 52 steps to 47. The test compares the same plan using one and four workers.
 
-For agents heading to shared destinations, [navigation fields](docs/navigation.md) compute each cell's cheapest next step. Profiles can favor roads, use gates or leave a newly blocked origin. See [comparative benchmarks](docs/performance.md) for measured costs and limitations.
+Use the [spatial index](docs/spatial.md) to count nearby visitors, locate the nearest eligible agent or cache their neighborhoods. For agents heading to shared destinations, [navigation fields](docs/navigation.md) compute each cell's cheapest next step. Profiles can favor roads, use gates or leave a newly blocked origin. See [comparative benchmarks](docs/performance.md) for measured costs and limitations.
 
 ## Use the library
 
@@ -107,6 +107,7 @@ fn wantsToGraze(seed: u64, animal_id: u64, tick: u64) bool {
 | `zig build valley` | Run the same world without graphics |
 | `zig build bench-routes -Doptimize=ReleaseFast` | Compare 1,024 paths with shared navigation |
 | `zig build bench-batch -Doptimize=ReleaseFast` | Verify independent routes with one, two and four workers |
+| `zig build bench-spatial -Doptimize=ReleaseFast` | Compare proximity queries for 8,192 agents |
 | `zig build bench -Doptimize=ReleaseFast` | Time 4,194,304 streams with one draw each and verify the checksum |
 
 See the [architecture and contribution guide](docs/architecture.md), [scene and animation guide](docs/scene.md) and [separation roadmap](docs/separation.md). The [optional Godot host check](docs/separation.md#optional-godot-host) uses an isolated GDExtension. The reserve is independent of Dinosaur Park. Integration with that game remains a separate step.

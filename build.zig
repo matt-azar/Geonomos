@@ -18,6 +18,7 @@ pub fn build(b: *std.Build) void {
         .{ "valley", "examples/valley/main.zig", "valley", "Manage an alpine reserve using the same simulation as the 3D demo" },
         .{ "routes", "bench/routes.zig", "bench-routes", "Compare A* and shared routes for 1,024 visitors" },
         .{ "batch", "bench/batch.zig", "bench-batch", "Compare independent paths across one, two and four workers" },
+        .{ "spatial", "bench/spatial.zig", "bench-spatial", "Measure matching and caching nearby agents" },
         .{ "rng-bench", "bench/rng.zig", "bench", "Measure entity stream creation and draws" },
     }) |spec| {
         const program = b.addExecutable(.{

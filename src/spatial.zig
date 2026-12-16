@@ -3,10 +3,47 @@ const std = @import("std");
 const Grid = @import("storage.zig").Grid;
 
 pub const Entry = struct { id: u32, x: f32, z: f32, flags: u32 = 0 };
+
+/// Flags and ids are defined by the application. A zero mask is ignored.
+/// Exclusion removes all entries with the supplied id.
+pub const Filter = struct {
+    required: u32 = 0,
+    rejected: u32 = 0,
+    exclude: ?u32 = null,
+
+    pub inline fn accepts(self: Filter, e: Entry) bool {
+        return (e.flags & self.required) == self.required and (e.flags & self.rejected) == 0 and
+            (self.exclude == null or self.exclude.? != e.id);
+    }
+};
+
+pub const Circle = struct {
+    x: f32,
+    z: f32,
+    radius: f32,
+    filter: Filter = .{},
+
+    pub fn validate(self: Circle) !void {
+        if (!std.math.isFinite(self.x) or !std.math.isFinite(self.z) or !std.math.isFinite(self.radius) or self.radius < 0)
+            return error.InvalidQuery;
+    }
+
+    pub inline fn distanceSquared(self: Circle, e: Entry) f64 {
+        const dx = @as(f64, e.x) - self.x;
+        const dz = @as(f64, e.z) - self.z;
+        return dx * dx + dz * dz;
+    }
+};
+
+pub const Match = struct { entry: Entry, distance_squared: f64 };
+
+pub const Neighborhoods = @import("neighbors.zig").Neighborhoods;
+
 const Bucket = struct { first: usize = 0, end: usize = 0 };
 pub const Index = struct {
     buckets: Grid(Bucket),
     size: f32,
+    revision: u64 = 0,
     entries: std.ArrayList(Entry) = .empty,
 
     /// Width and depth count buckets. Outlying entries use the edge buckets.
@@ -35,14 +72,15 @@ pub const Index = struct {
     pub fn rebuild(self: *Index, input: []const Entry) !void {
         for (input) |e| if (!std.math.isFinite(e.x) or !std.math.isFinite(e.z)) return error.InvalidPosition;
         try self.entries.resize(self.buckets.allocator, input.len);
+        self.revision +%= 1;
         const bins = self.buckets.cells;
         @memset(bins, .{});
         for (input) |e| bins[self.bucket(e)].end += 1;
         var cursor: usize = 0;
         for (bins) |*bin| {
-            const count = bin.end;
+            const size = bin.end;
             bin.* = .{ .first = cursor, .end = cursor };
-            cursor += count;
+            cursor += size;
         }
         for (input) |e| {
             const bin = &bins[self.bucket(e)];
@@ -54,8 +92,7 @@ pub const Index = struct {
     /// Contiguous spans covering all buckets touched by the query bounds.
     /// No radial filtering. Borrowed until the next rebuild or deinit.
     pub fn candidates(self: *const Index, x: f32, z: f32, radius: f32) !Candidates {
-        if (!std.math.isFinite(x) or !std.math.isFinite(z) or !std.math.isFinite(radius) or radius < 0)
-            return error.InvalidQuery;
+        try (Circle{ .x = x, .z = z, .radius = radius }).validate();
         const width = self.buckets.width;
         const left = self.axis(x - radius, width);
         const right = self.axis(x + radius, width);
@@ -72,24 +109,61 @@ pub const Index = struct {
     /// Collect matching IDs into caller storage. A full-size buffer makes
     /// repeated dense queries allocation-free. The prefix is scratch on error.
     pub fn gather(self: *const Index, x: f32, z: f32, radius: f32, ids: []u32) ![]const u32 {
-        var bounds = try self.candidates(x, z, radius);
-        const r2 = @as(f64, radius) * radius;
-        var count: usize = 0;
+        return self.collect(.{ .x = x, .z = z, .radius = radius }, ids);
+    }
+
+    /// Count only. This does not need any caller-provided output storage.
+    pub fn count(self: *const Index, q: Circle) !usize {
+        return self.scan(q, null);
+    }
+
+    /// Collect filtered ids with the same ordering and lifetime as gather.
+    pub fn collect(self: *const Index, q: Circle, ids: []u32) ![]const u32 {
+        return ids[0..try self.scan(q, ids)];
+    }
+
+    inline fn scan(self: *const Index, q: Circle, ids: ?[]u32) !usize {
+        var bounds = try self.candidates(q.x, q.z, q.radius);
+        const r2 = @as(f64, q.radius) * q.radius;
+        if (q.filter.required & q.filter.rejected != 0) return 0;
+        const mask = q.filter.required | q.filter.rejected;
+        const excluded: u64 = if (q.filter.exclude) |id| id else 1 << 32;
+        var n: usize = 0;
         while (bounds.nextRow()) |row| {
             for (row) |e| {
-                const dx = @as(f64, e.x) - x;
-                const dz = @as(f64, e.z) - z;
-                const inside = dx * dx + dz * dz <= r2;
-                if (count == ids.len) {
-                    if (inside) return error.NoSpaceLeft;
-                    continue;
+                // Evaluate the three independent predicates without an
+                // unpredictable branch for every mixed-category candidate.
+                const inside = @intFromBool(e.flags & mask == q.filter.required) &
+                    @intFromBool(e.id != excluded) & @intFromBool(q.distanceSquared(e) <= r2);
+                if (ids) |dest| {
+                    if (n == dest.len) {
+                        if (inside != 0) return error.NoSpaceLeft;
+                        continue;
+                    }
+                    // Only matching entries advance the output cursor.
+                    dest[n] = e.id;
                 }
-                // Only matching entries advance the output cursor.
-                ids[count] = e.id;
-                count += @intFromBool(inside);
+                n += inside;
             }
         }
-        return ids[0..count];
+        return n;
+    }
+
+    /// Ties go to the lower id, followed by stable bucket order.
+    pub fn nearest(self: *const Index, q: Circle) !?Match {
+        var bounds = try self.candidates(q.x, q.z, q.radius);
+        var best = @as(f64, q.radius) * q.radius;
+        var found: ?Match = null;
+        while (bounds.nextRow()) |row| {
+            for (row) |e| {
+                if (!q.filter.accepts(e)) continue;
+                const d2 = q.distanceSquared(e);
+                if (d2 > best or (d2 == best and found != null and e.id >= found.?.entry.id)) continue;
+                best = d2;
+                found = .{ .entry = e, .distance_squared = d2 };
+            }
+        }
+        return found;
     }
 
     /// Inclusive circle. Results are ordered by bucket row, column and input order.

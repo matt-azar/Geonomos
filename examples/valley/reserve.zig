@@ -200,10 +200,7 @@ pub const Game = struct {
 
     pub fn nearby(self: *const Game, cell: u32) usize {
         const p = land.center(cell);
-        var query = self.wildlife.near(p.x, p.z, 2.75) catch unreachable;
-        var n: usize = 0;
-        while (query.next()) |_| n += 1;
-        return n;
+        return self.wildlife.count(.{ .x = p.x, .z = p.z, .radius = 2.75 }) catch unreachable;
     }
 
     fn wander(self: *const Game, id: Id, agent: *Agent) !void {
