@@ -43,3 +43,9 @@ Run `zig build play` and press **G** in [Alder Reach](desktop.md). Look for conc
 - [Spatial audio](audio.md) places loops, effects and speech relative to a listener. The host supplies clips, chooses priorities and updates the listener when the camera moves.
 
 See [the comparison procedure](separation.md) for what has been checked against the standalone Dinosaur Park simulator and viewer.
+
+## Keep player achievements across saves
+
+The [market](../examples/market.zig) uses one `geo.achievements.Book(4)` for both layouts. The player keeps the best winning time even after returning to a world where the goal has yet to be met. Use stable, nonzero IDs, a positive UTC day for the first unlock and a consistent unit for elapsed time. `unlock` records a milestone and `finish` accepts a scenario result. Practice runs and losses have no effect.
+
+Store the book with `write` in a separate [snapshot](simulation.md) per player, outside individual [save slots](slots.md). Call `restore` when opening the profile. Unknown IDs remain in the book if a later catalog hides a milestone. The example keeps its book in memory for the duration of the comparison.

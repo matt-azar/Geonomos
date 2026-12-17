@@ -91,3 +91,9 @@ The reference fixture expects synchronized linear tracks and uniform joint scale
 The [model viewer](../examples/models/main.zig) builds one additional index list per part at load time with `geo.detail.reduce(allocator, part, 48)`. Free the returned slice with the same allocator. The viewer switches lists using projected coverage and hysteresis so a small camera movement near the boundary does not repeatedly switch detail.
 
 Reduction groups nearby vertices, keeps duplicate positions separate and respects dominant joints. The coarse list reuses the original vertices and skinning work. Check silhouettes, seams and joint motion on your assets before choosing a resolution. Use [frame samples](management.md#inspect-a-running-world) to measure the effect on your renderer.
+
+## Walk around a model
+
+Press **F** in `zig build inspect` to enter first-person mode at the current camera position. Use **WASD** to move horizontally, drag to look around and scroll to change eye height. Press **F** again to restore the previous orbit. **Home** resets the view.
+
+`geo.perspective.FirstPerson.fromCamera` derives heading and pitch from a perspective view. `turn` takes angular changes in radians. `movement` computes a horizontal displacement and limits diagonal speed. A game can check the proposed step for collisions, sample ground height and pass the resulting eye position to `camera`. The viewer allows free movement for inspecting geometry.

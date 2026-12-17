@@ -26,6 +26,7 @@ def files(tree, options):
             "engine/park_log.zig",
             "engine/desktop_lock.zig",
             "engine/benchmark.zig",
+            "engine/vehicle_dock.zig",
             "engine/viewer/bindings.zig",
             "engine/viewer/tree_brush.zig",
             "engine/sound/mixer.zig",

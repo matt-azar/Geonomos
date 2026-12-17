@@ -448,3 +448,50 @@ test "a shoreline lying exactly on a triangle remains selectable as land" {
         try t.expect(hit.surface == .land);
     }
 }
+
+/// A horizontal walking frame, independent of the host's collision and
+/// terrain policy. Positive yaw turns from +Z toward +X. Pitch looks up.
+pub const FirstPerson = struct {
+    yaw: f32 = 0,
+    pitch: f32 = 0,
+    const limit = std.math.pi / 2.0 - 0.001;
+
+    pub fn fromCamera(view: Camera) FirstPerson {
+        return .{ .yaw = std.math.atan2(view.forward.x, view.forward.z), .pitch = std.math.clamp(std.math.asin(std.math.clamp(view.forward.y, -1, 1)), -limit, limit) };
+    }
+    /// Supply angular changes in radians, after user sensitivity settings.
+    pub fn turn(self: *FirstPerson, yaw_delta: f32, pitch_delta: f32) !void {
+        const yaw = self.yaw + yaw_delta;
+        const pitch = self.pitch + pitch_delta;
+        if (!std.math.isFinite(yaw) or !std.math.isFinite(pitch)) return error.InvalidCamera;
+        self.* = .{ .yaw = @mod(yaw, 2 * std.math.pi), .pitch = std.math.clamp(pitch, -limit, limit) };
+    }
+    pub fn camera(self: FirstPerson, eye: V, lens: Lens) !Camera {
+        if (!(@abs(self.pitch) <= limit)) return error.InvalidCamera;
+        const horizontal = V.init(@sin(self.yaw), 0, @cos(self.yaw));
+        const aim = horizontal.scale(@cos(self.pitch)).plus(.init(0, @sin(self.pitch), 0));
+        return Camera.init(eye, aim, horizontal.cross(.init(0, 1, 0)), lens);
+    }
+    /// Retain analog input below full speed. Diagonals never go faster.
+    pub fn movement(self: FirstPerson, forward: f32, right: f32, distance: f32) !V {
+        if (!(@abs(forward) <= 1 and @abs(right) <= 1 and distance >= 0 and std.math.isFinite(distance) and std.math.isFinite(self.yaw))) return error.InvalidMovement;
+        const step = distance / @max(1, @sqrt(forward * forward + right * right));
+        const heading = V.init(@sin(self.yaw), 0, @cos(self.yaw));
+        return heading.scale(forward * step).plus(heading.cross(.init(0, 1, 0)).scale(right * step));
+    }
+};
+
+test "first person retains the orbital view and moves horizontally even while looking up" {
+    const view = try Camera.orbit(.init(6, 4, -1), 0.3, 0.8, 12, .{ .vertical_fov = 0.8, .near = 0.1, .far = 200, .aspect = 1.6 });
+    var look = FirstPerson.fromCamera(view);
+    const copy = try look.camera(view.eye, view.lens);
+    try std.testing.expect(copy.forward.minus(view.forward).length() < 1e-5);
+    try std.testing.expect(copy.right.minus(view.right).length() < 1e-5);
+    try look.turn(0, 5);
+    const camera = try look.camera(view.eye, view.lens);
+    const step = try look.movement(1, 1, 2);
+    try std.testing.expectApproxEqAbs(@as(f32, 2), step.length(), 1e-5);
+    try std.testing.expect(step.y == 0 and camera.forward.y > 0.99 and step.dot(camera.right) > 1.4);
+    try std.testing.expectError(error.InvalidCamera, look.turn(std.math.nan(f32), 0));
+    try std.testing.expectError(error.InvalidMovement, look.movement(0, 0, -1));
+}

@@ -65,12 +65,23 @@ const Viewer = struct {
     pitch: f32 = 0.32,
     held: ?desktop.Point = null,
     paused: bool = false,
+    walk: ?struct {
+        eye: V,
+        look: geo.perspective.FirstPerson,
+        keys: [4]bool = @splat(false),
+    } = null,
+
+    fn camera(self: *const Viewer, size: Size) !geo.perspective.Camera {
+        const lens = geo.perspective.Lens{ .vertical_fov = 0.69, .aspect = size.aspect(), .near = self.span * 0.008, .far = self.span * 32 / @min(1, size.aspect()) };
+        if (self.walk) |w| return w.look.camera(w.eye, lens);
+        return geo.perspective.Camera.orbit(self.center, self.yaw, self.pitch, self.span * 1.96 * self.zoom / @min(1, size.aspect()), lens);
+    }
 
     fn title(self: *Viewer) void {
         var text: [512]u8 = undefined;
         const name = if (self.playback.clip) |index| self.pose.asset.clips[index].name else "Rest";
-        self.window.title(std.fmt.bufPrintSentinel(&text, "Geonomos   /   {s}   /   {s}   /   Drag to orbit, scroll to zoom", .{
-            name, if (self.paused) "Paused" else "Playing",
+        self.window.title(std.fmt.bufPrintSentinel(&text, "Geonomos   /   {s}   /   {s}   /   {s}", .{
+            name, if (self.paused) "Paused" else "Playing", if (self.walk != null) "WASD to move, drag to look, scroll for height, F to orbit" else "Drag to orbit, scroll to zoom, F to walk",
         }, 0) catch "Geonomos");
     }
     pub fn event(self: *Viewer, win: *desktop.Window, input: desktop.Event) !bool {
@@ -78,19 +89,42 @@ const Viewer = struct {
             .quit => return false,
             .focused => |on| if (!on) {
                 self.held = null;
+                if (self.walk) |*w| w.keys = @splat(false);
             },
-            .wheel => |z| self.zoom = std.math.clamp(self.zoom * @exp(-0.1 * z), 0.25, 5),
+            .wheel => |z| {
+                if (self.walk) |*w| {
+                    w.eye.y += z * self.span * 0.05;
+                } else self.zoom = std.math.clamp(self.zoom * @exp(-0.1 * z), 0.25, 5);
+            },
             .button => |b| self.held = if (b.pressed) b.at else null,
             .move => |p| if (self.held) |last| {
-                self.yaw = @rem(self.yaw + f(last.x - p.x) * 0.008, 2 * std.math.pi);
-                self.pitch = std.math.clamp(self.pitch + f(p.y - last.y) * 0.008, -1.5, 1.5);
+                if (self.walk) |*w| {
+                    try w.look.turn(f(last.x - p.x) * 0.0031, f(last.y - p.y) * 0.0027);
+                } else {
+                    self.yaw = @rem(self.yaw + f(last.x - p.x) * 0.008, 2 * std.math.pi);
+                    self.pitch = std.math.clamp(self.pitch + f(p.y - last.y) * 0.008, -1.5, 1.5);
+                }
                 self.held = p;
             },
-            .key => |key| if (key.pressed and !key.repeat) {
+            .key => |key| {
+                if (self.walk) |*w| {
+                    for ([_]desktop.Key{ .w, .s, .d, .a }, 0..) |code, i| if (key.code == code) {
+                        w.keys[i] = key.pressed;
+                        return true;
+                    };
+                }
+                if (!key.pressed or key.repeat) return true;
                 switch (key.code) {
                     .escape => return false,
                     .space => self.paused = !self.paused,
+                    .f => {
+                        if (self.walk == null) {
+                            const view = try self.camera(win.size());
+                            self.walk = .{ .eye = view.eye, .look = .fromCamera(view) };
+                        } else self.walk = null;
+                    },
                     .home => {
+                        self.walk = null;
                         self.yaw = 0.53;
                         self.pitch = 0.32;
                         self.zoom = 1;
@@ -111,6 +145,12 @@ const Viewer = struct {
     }
 
     pub fn update(self: *Viewer, ns: u64) !void {
+        if (self.walk) |*w| {
+            const keys = w.keys;
+            const forward = f(@intFromBool(keys[0])) - f(@intFromBool(keys[1]));
+            const right = f(@intFromBool(keys[2])) - f(@intFromBool(keys[3]));
+            w.eye = w.eye.plus(try w.look.movement(forward, right, self.span * @min(0.1, f(ns) / std.time.ns_per_s)));
+        }
         if (!self.paused) {
             if (self.playback.clip) |i| {
                 const duration = self.pose.asset.clips[i].duration;
@@ -121,14 +161,14 @@ const Viewer = struct {
     }
 
     pub fn draw(self: *Viewer, size: Size, drawable: Size) !void {
-        const camera = try geo.perspective.Camera.orbit(self.center, self.yaw, self.pitch, self.span * 1.96 * self.zoom / @min(1, size.aspect()), .{ .vertical_fov = 0.69, .aspect = size.aspect(), .near = self.span * 0.008, .far = self.span * 32 / @min(1, size.aspect()) });
-        const far = geo.perspective.distant(camera.coverage(.{ .center = self.center, .radius = self.span / 2 }), 0.3, 0.08, self.distant);
+        const view = try self.camera(size);
+        const far = geo.perspective.distant(view.coverage(.{ .center = self.center, .radius = self.span / 2 }), 0.3, 0.08, self.distant);
         if (far != self.distant) {
             self.distant = far;
             self.revision += 1;
             for (self.pose.draws, self.pose.parts, self.coarse) |*draw_call, part, indices| draw_call.indices = if (far) indices else part.indices;
         }
-        try self.renderer.draw(drawable, .fromPerspective(camera, self.revision), self.pose.draws);
+        try self.renderer.draw(drawable, .fromPerspective(view, self.revision), self.pose.draws);
     }
 };
 fn f(x: anytype) f32 {
@@ -249,6 +289,22 @@ pub fn main(init: std.process.Init) !void {
         app.zoom = 1;
         try app.draw(win.size(), size);
         if (app.distant) return error.NoNearDetail;
+        const toggle = desktop.Event{ .key = .{ .code = .f, .pressed = true } };
+        const before = try app.camera(win.size());
+        _ = try app.event(&win, toggle);
+        _ = try app.event(&win, .{ .key = .{ .code = .w, .pressed = true } });
+        try app.update(0);
+        const step = app.walk.?.eye;
+        app.paused = true;
+        try app.update(50_000_000);
+        try app.draw(win.size(), size);
+        if (app.walk.?.eye.minus(step).length() < app.span * 0.04) return error.NoMovement;
+        _ = try app.event(&win, .{ .focused = false });
+        const stop = app.walk.?.eye;
+        try app.update(50_000_000);
+        if (!std.meta.eql(stop, app.walk.?.eye)) return error.StuckMovement;
+        _ = try app.event(&win, toggle);
+        if (!std.meta.eql(before, try app.camera(win.size()))) return error.OrbitChanged;
         if (options.file == null) {
             // Exercise the same indexed mesh with and without a texture
             // on the same pose, including removal of the UV attribute.

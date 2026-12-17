@@ -198,6 +198,27 @@ fn plan(map: *const geo.route.Map, search: *geo.route.Search) !v.Leg {
     return .{ .map = map, .cell_size = size, .cells = route.cells[1..], .gates = true };
 }
 
+// The freight contract ends at the yard. Park in the adjacent bay after
+// payment, without affecting the route time, revenue or saved gate state.
+fn park(driver: v.Driver) !void {
+    const bay = geo.docking.Bay{
+        .target = .{ .position = .{ .x = 61, .z = 24 }, .yaw = 0 },
+        .straight = 4,
+        .radius = 3,
+    };
+    const walls = [_]v.Barrier{
+        .{ .a = .{ .x = 59, .z = 20 }, .b = .{ .x = 59, .z = 27 } },
+        .{ .a = .{ .x = 63, .z = 20 }, .b = .{ .x = 63, .z = 27 } },
+    };
+    var path = try bay.approach(.{ .position = driver.position, .yaw = driver.yaw }, van.body, &walls) orelse return error.NoParking;
+    while (true) switch (try path.advance(0.2, van.body, &walls)) {
+        .moving => continue,
+        .blocked => return error.BlockedBay,
+        .arrived => break,
+    };
+    if (path.current().position.minus(bay.target.position).length() > 1e-6 or @abs(path.current().yaw) > 1e-6) return error.MissedBay;
+}
+
 pub fn main(init: std.process.Init) !void {
     var map = try yard(init.gpa);
     defer map.deinit();
@@ -206,6 +227,7 @@ pub fn main(init: std.process.Init) !void {
     const leg = try plan(&map, &search);
     for ([_]bool{ false, true }) |early| {
         const s = try compare(init.gpa, leg, early, if (early) 16 else 100);
+        try park(s.driver);
         std.debug.print("{s} | waited {d} ticks | arrived {d} | profit ${d} | cash ${d}\n", .{
             if (early) "Booked" else "Sensor", s.waited, s.arrived.?, s.book.lifetime.report().profit, s.book.balance.cash,
         });
@@ -255,6 +277,7 @@ test "a stopped van resumes, clears the gate and collects the freight fee once" 
     try t.expectEqual(0, normal.book.lifetime.get(.bonus));
     const booked = try compare(t.allocator, leg, true, 16);
     try t.expectEqual(0, booked.waited);
+    try park(booked.driver);
     try t.expectEqual(147, booked.arrived.?);
     try t.expectEqual(20, booked.book.lifetime.get(.bonus));
     try t.expectEqual(16, booked.book.balance.cash - normal.book.balance.cash);

@@ -23,7 +23,7 @@ The adapters deliberately depend on specific source declarations and a known sce
 
 ## Geonomos 0.7 at game revision [29f8b2d](https://github.com/matt-azar/dinosaur-park/commit/29f8b2d951ef4ef274a0886abe0e612096428a8f)
 
-The [management comparisons](../tools/compare-management.zig) check default key bindings, frame statistics, stereo gains at 4,096 positions and tree placement across 448 brush settings. The camera comparison also checks foliage obstruction. These checks use reference functions from the pinned game. The [market example](management.md) tests the engine's own pricing, reporting and objective APIs separately.
+The [management comparisons](../tools/compare-management.zig) check default key bindings, frame statistics, stereo gains at 4,096 positions and tree placement across 448 brush settings. The camera comparison also checks foliage obstruction. When the reference contains vehicle docking, the driver comparison checks turn lengths and curvature for 4,096 combinations of poses, radii and steering directions. These checks use reference functions from the pinned game. The [market example](management.md) tests the engine's own pricing, reporting and objective APIs separately.
 
 The disposable simulator connects `geo.events.ObservedStream` to the game's existing log. This preserves game-specific message formatting and saves. Geonomos tests its own notification history separately.
 

@@ -179,3 +179,23 @@ test "standalone driver departure with approaching, stationary and retreating tr
         }
     }
 }
+
+test "standalone driver bay approach tangent lengths and steering" {
+    if (!@hasDecl(ref, "dock")) return error.SkipZigTest;
+    const turns = [_]geo.docking.Turn{ .left, .right };
+    var random = geo.rng.at(18, 93, 421, 2);
+    for (0..1024) |_| {
+        const p = vehicle.Pose{ .position = .zero, .yaw = random.range(-3, 3) };
+        const q = vehicle.Pose{ .position = .{ .x = random.range(-24, 24), .z = random.range(-24, 24) }, .yaw = random.range(-3, 3) };
+        const radius = random.range(2, 6);
+        for (turns) |a| for (turns) |b| {
+            const old = ref.dock.solve(.{ .yaw = p.yaw }, .{ .x = q.position.x, .z = q.position.z, .yaw = q.yaw }, radius, if (a == .left) -1 else 1, if (b == .left) -1 else 1);
+            const legs = try geo.docking.tangent(p, q, radius, a, b);
+            try t.expectEqual(old == null, legs == null);
+            if (old) |path| for (path, legs.?) |expected, current| {
+                try t.expectApproxEqAbs(expected.meters, current.meters, 1e-9);
+                try t.expectApproxEqAbs(expected.curve, current.curvature, 1e-12);
+            };
+        };
+    }
+}

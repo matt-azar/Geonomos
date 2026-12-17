@@ -91,12 +91,21 @@ fn run(a: Allocator, expand: bool) !Market {
     if (!std.mem.eql(u8, expected, actual)) return error.RestartMismatch;
     return restored;
 }
+const Records = geo.achievements.Book(4);
+const market_id = 1;
+
 pub fn main(init: std.process.Init) !void {
+    // Both layouts belong to one player. The experiment uses a fixed day.
+    var player = Records{};
     for ([_]bool{ false, true }) |expand| {
         const game = try run(init.gpa, expand);
+        const result = game.state.goal.last;
+        _ = try player.finish(market_id, 1, result, false, result.tick);
         const r = game.state.books.lifetime;
         std.debug.print("{s} | served {d} | refused {d} | operating profit ${d} | cash ${d} | {s}\n", .{ if (expand) "2 stalls" else "1 stall", r.customers, r.refused, r.profit(), game.state.cash, game.news.find(game.news.total).?.text() });
     }
+    const record = player.find(market_id) orelse return error.MissingRecord;
+    std.debug.print("Best winning time across both layouts | {d} days\n", .{record.best.?});
 }
 test "second stall covers its net build cost and wins on day five" {
     const t = std.testing;
@@ -107,4 +116,8 @@ test "second stall covers its net build cost and wins on day five" {
     try t.expectEqual(geo.scenario.Status.lost, one.state.goal.last.status);
     try t.expectEqual(geo.scenario.Status.won, two.state.goal.last.status);
     try t.expectEqual(2, two.news.unread);
+    var player = Records{};
+    _ = try player.finish(market_id, 22, two.state.goal.last, false, two.state.goal.last.tick);
+    _ = try player.finish(market_id, 23, one.state.goal.last, false, one.state.goal.last.tick);
+    try t.expectEqual(5, player.find(market_id).?.best.?);
 }

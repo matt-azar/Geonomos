@@ -11,6 +11,18 @@ cat > "$temp/reference.zig" <<'ZIG'
 pub const motion = @import("vehicle_motion.zig");
 pub const entities = @import("entities.zig");
 ZIG
+# Compare the geometric primitives independently of game-specific garage rules.
+if [[ -f "$source_dir/engine/vehicle_dock.zig" ]]; then
+    dock="$source_dir/engine/vehicle_dock.zig"
+    {
+        echo 'const std = @import("std"); const park = @import("park"); const pi: f64 = std.math.pi;'
+        sed -n '/^const Pose = struct {/,/^    fn clear(/{ /^    fn clear(/!p; }' "$dock"
+        echo '};'
+        sed -n '/^const Piece = /p; /^fn arc(/,/^}/p; /^fn tangent(/,/^}/p' "$dock"
+        echo 'pub const solve = tangent;'
+    } > "$temp/dock.zig"
+    echo 'pub const dock = @import("dock.zig");' >> "$temp/reference.zig"
+fi
 cat > "$temp/native.zig" <<'ZIG'
 pub const map = @import("map.zig");
 pub const ground = @import("ground.zig");
