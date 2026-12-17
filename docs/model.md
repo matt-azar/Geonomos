@@ -85,3 +85,9 @@ bash tools/compare-glb.sh /path/to/engine/viewer /path/to/assets/models/*.glb
 ```
 
 The reference fixture expects synchronized linear tracks and uniform joint scales. It compares the two decoders' geometry, UVs, material references, joint weights, hierarchy, inverse binds and clips. For each clip it samples five phases, computes the viewer's joint matrices, and checks the resulting vertex positions against Geonomos within 0.0005 model units. This measures the imported clips before any game-specific procedural motion. It does not test lighting, GPU shading or game behavior. The [separation checks](separation.md) also support `--models` for a pinned revision.
+
+## Distant detail
+
+The [model viewer](../examples/models/main.zig) builds one additional index list per part at load time with `geo.detail.reduce(allocator, part, 48)`. Free the returned slice with the same allocator. The viewer switches lists using projected coverage and hysteresis so a small camera movement near the boundary does not repeatedly switch detail.
+
+Reduction groups nearby vertices, keeps duplicate positions separate and respects dominant joints. The coarse list reuses the original vertices and skinning work. Check silhouettes, seams and joint motion on your assets before choosing a resolution. Use [frame samples](management.md#inspect-a-running-world) to measure the effect on your renderer.

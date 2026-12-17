@@ -31,9 +31,13 @@ pub const Level = struct {
     /// -1 is hard left, +1 hard right. Center preserves both channels.
     pan: f32 = 0,
 
-    fn channels(self: Level) !Frame {
+    /// Boost the near side to maintain energy as a mono source moves.
+    equal_power: bool = false,
+
+    pub fn channels(self: Level) !Frame {
         if (!(self.gain >= 0 and self.gain <= 4 and self.pan >= -1 and self.pan <= 1)) return error.InvalidLevel;
-        return .{ .left = self.gain * @sqrt(@min(1, 1 - self.pan)), .right = self.gain * @sqrt(@min(1, 1 + self.pan)) };
+        const ceiling: f32 = if (self.equal_power) 2 else 1;
+        return .{ .left = self.gain * @sqrt(@min(ceiling, 1 - self.pan)), .right = self.gain * @sqrt(@min(ceiling, 1 + self.pan)) };
     }
 };
 pub const Options = struct {
@@ -142,6 +146,12 @@ pub const Mixer = struct {
     /// stream for any partition of the output into callback buffers.
     pub fn render(self: *Mixer, out: []Frame) void {
         @memset(out, .{});
+        self.accumulate(out);
+        limit(out);
+    }
+
+    /// Mix into an initialized buffer. Call limit after the last bus.
+    pub fn accumulate(self: *Mixer, out: []Frame) void {
         for (&self.voices) |*slot| {
             const v = if (slot.*) |*v| v else continue;
             for (out) |*frame| {
@@ -151,6 +161,8 @@ pub const Mixer = struct {
                 }
             }
         }
+    }
+    pub fn limit(out: []Frame) void {
         for (out) |*frame| {
             frame.left = std.math.clamp(frame.left, -1, 1);
             frame.right = std.math.clamp(frame.right, -1, 1);

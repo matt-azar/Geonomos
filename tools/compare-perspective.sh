@@ -11,8 +11,10 @@ mkdir -p "$temp/viewer" "$temp/native"
 cp "$viewer"/{camera,mesh,types,bounds,model_data,minimap}.zig "$temp/viewer/"
 cp "$native"/{map,storage,owned,upkeep,height_field}.zig "$temp/native/"
 # Zig resolves paths referenced only by unused declarations and game tests.
-# Leave these modules empty so accidentally using either path fails to build.
-touch "$temp"/{clock,dinos,entities,viewer/residents,viewer/scenery,viewer/font}.zig
+# Leave these modules empty so accidentally using any such path fails to build.
+mkdir "$temp/data"
+touch "$temp"/{clock,dinos,entities,simulation,venue_design,data/roof_heights}.zig
+touch "$temp"/viewer/{residents,scenery,font,hud,overlay,overlay_shapes}.zig
 cat > "$temp/reference.zig" <<'ZIG'
 pub const camera = @import("viewer/camera.zig");
 pub const bounds = @import("viewer/bounds.zig");

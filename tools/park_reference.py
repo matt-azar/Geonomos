@@ -21,9 +21,22 @@ MODULES = {
 
 def files(tree, options):
     names = {f"{folder}/{name}.zig" for folder, words in MODULES.items() for name in words.split()}
+    names.update(
+        {
+            "engine/park_log.zig",
+            "engine/desktop_lock.zig",
+            "engine/benchmark.zig",
+            "engine/viewer/bindings.zig",
+            "engine/viewer/tree_brush.zig",
+            "engine/sound/mixer.zig",
+        }.intersection(tree)
+    )
     if "--standalone" in options:
         names.update(
-            p for p in tree if p.startswith(("engine/", "native/src/")) and p.endswith((".zig", ".json"))
+            p
+            for p in tree
+            if p.startswith(("engine/", "native/src/"))
+            and p.endswith((".zig", ".json", ".land", ".dpt", ".csv", ".txt"))
         )
     if "--models" in options:
         names.update(("engine/viewer/glb.zig", "engine/viewer/dino_math.zig"))

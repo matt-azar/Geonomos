@@ -10,6 +10,7 @@ const Matrix = ref.model.Mat4;
 const t = std.testing;
 
 const Report = struct {
+    reduced: usize = 0,
     vertices: usize = 0,
     triangles: usize = 0,
     joints: usize = 0,
@@ -89,6 +90,11 @@ fn compare(a: std.mem.Allocator, bytes: []const u8, report: *Report) !void {
     }
     var cursor: usize = 0;
     for (input.surfaces, mesh.parts) |surface, part| {
+        const indices = try geo.detail.reduce(a, part, 48);
+        defer a.free(indices);
+        try t.expect(indices.len > 0 and indices.len <= part.triangles() * 3);
+        for (indices) |index| try t.expect(index < part.vertices.len);
+        report.reduced += indices.len / 3;
         try t.expectEqual(surface.count, part.indices.len);
         for (part.indices, 0..) |idx, i| try t.expectEqual(cursor + idx, input.indices[surface.first + i]);
         try t.expectEqualDeep(surface.albedo, part.material.albedo);
@@ -162,6 +168,7 @@ pub fn main(init: std.process.Init) !void {
         errdefer std.debug.print("Rig comparison failed for {s}\n", .{file});
         try compare(init.gpa, bytes, &report);
     }
+    std.debug.print("Reduced detail: {d} triangles\n", .{report.reduced});
     std.debug.print("GLB agreement | {d} models | {d} vertices | {d} triangles | {d} joints | {d} clips | {d} animated positions | max difference {e}\n", .{
         args.len - 1, report.vertices, report.triangles, report.joints, report.clips, report.sampled, report.max_distance,
     });

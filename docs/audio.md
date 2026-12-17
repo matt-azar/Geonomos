@@ -45,3 +45,11 @@ defer a.free(wav);
 - The 33rd concurrent voice fails with `NoFreeVoices`. Decide in the game which sound to drop. A stale handle cannot stop a later voice using the same slot.
 
 `zig build test` checks buffering, data bounds, clipping, loop points and handle lifetimes. `zig build check-desktop` exercises the actual callback, pausing and toggling over an open menu using SDL's dummy device. Listening quality still needs evaluation on the target audio hardware.
+
+## Spatial sound
+
+Use `geo.sound.Stage.update(listener, emitters, ramp_frames)` with the complete set of active loop emitters each frame. Supply a unit right vector for the listener, a positive reach for positioned sources and a stable key per loop. Keeping the same key and clip preserves playback position while the listener moves. A null position plays a centered sound without distance attenuation.
+
+Six loops and up to 23 one-shot effects compete within their own groups by priority and audible gain. `effect` returns false for a sound that misses the cutoff. `say` replaces the voice on one of three independent speech channels. Keep clip samples alive and immutable until playback ends.
+
+On desktop use `AudioDevice.spatial`, `effect` and `say` to synchronize with the audio callback. For offline rendering, call `Stage.render` on the same thread as updates.

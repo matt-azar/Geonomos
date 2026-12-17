@@ -5,10 +5,12 @@ const builtin = @import("builtin");
 const audio = @import("geonomos").audio;
 const Window = @import("window.zig").Window;
 const sdl = @import("sdl.zig");
+const sound = @import("geonomos").sound;
 const subsystem = 0x10;
 
 const Output = struct {
     mixer: audio.Mixer = .{},
+    stage: sound.Stage = .{},
     frames: u64 = 0,
 
     fn fill(user: ?*anyopaque, bytes: [*]u8, length: c_int) callconv(.c) void {
@@ -20,7 +22,10 @@ const Output = struct {
         }
         const output: *Output = @ptrCast(@alignCast(user.?));
         const frames: []audio.Frame = @alignCast(std.mem.bytesAsSlice(audio.Frame, raw));
-        output.mixer.render(frames);
+        @memset(frames, .{});
+        output.mixer.accumulate(frames);
+        output.stage.mixer.accumulate(frames);
+        audio.Mixer.limit(frames);
         output.frames +|= frames.len;
     }
 };
@@ -89,6 +94,22 @@ pub const AudioDevice = struct {
         return self.output.mixer.set(id, level, frames);
     }
 
+    pub fn spatial(self: *AudioDevice, listener: sound.Listener, emitters: []const sound.Emitter, ramp: u32) !void {
+        self.api.LockAudioDevice(self.id);
+        defer self.api.UnlockAudioDevice(self.id);
+        try self.output.stage.update(listener, emitters, ramp);
+    }
+    pub fn effect(self: *AudioDevice, clip: audio.Clip, source: sound.Source) !bool {
+        self.api.LockAudioDevice(self.id);
+        defer self.api.UnlockAudioDevice(self.id);
+        return self.output.stage.effect(clip, source);
+    }
+    pub fn say(self: *AudioDevice, channel: usize, clip: audio.Clip, source: sound.Source) !void {
+        self.api.LockAudioDevice(self.id);
+        defer self.api.UnlockAudioDevice(self.id);
+        try self.output.stage.say(channel, clip, source);
+    }
+
     pub fn renderedFrames(self: *const AudioDevice) u64 {
         self.api.LockAudioDevice(self.id);
         defer self.api.UnlockAudioDevice(self.id);
@@ -111,4 +132,14 @@ test "audio callback writes exactly its stereo buffer and silences malformed out
     Output.fill(&out, bytes, 9);
     try t.expectEqualSlices(u8, &@as([9]u8, @splat(0)), bytes[0..9]);
     try t.expectEqual(3, out.frames);
+}
+
+test "ordinary clips and positional speech sum before clipping" {
+    var out = Output{};
+    _ = try out.mixer.play(.{ .samples = &.{0.75} }, .{});
+    _ = try out.mixer.play(.{ .samples = &.{0.75} }, .{});
+    try out.stage.say(0, .{ .samples = &.{-1} }, .{});
+    var data: [1]audio.Frame = undefined;
+    Output.fill(&out, std.mem.asBytes(&data), @sizeOf(audio.Frame));
+    try std.testing.expectEqual(0.5, data[0].left);
 }

@@ -39,6 +39,9 @@ bash tools/compare-hydrology.sh "$source_dir"
 bash tools/compare-vehicle.sh "$source_dir"
 bash tools/compare-slots.sh "$source_dir"
 bash tools/compare-perspective.sh "$game/viewer" "$native"
+if [[ -f "$game/benchmark.zig" && -f "$game/viewer/bindings.zig" && -f "$game/viewer/tree_brush.zig" && -f "$game/sound/mixer.zig" ]]; then
+    bash tools/compare-management.sh "$game"
+fi
 shift
 for option in "$@"; do
     case "$option" in

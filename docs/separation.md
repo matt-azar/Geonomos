@@ -8,7 +8,7 @@ Read the [game integration ledger](https://github.com/matt-azar/dinosaur-park/bl
 
 ```sh
 tools/compare-park.sh
-rev=45aaae516c94960f6101e0d08530d4c071584f1c
+rev=29f8b2d951ef4ef274a0886abe0e612096428a8f
 tools/compare-park.sh "$rev" --standalone --models
 ```
 
@@ -20,6 +20,21 @@ The first command only reports the current game revision. A full commit ID opts 
 - `--models` additionally compares the game's [rigged models](model.md#verify-against-the-standalone-game) and external textures with its viewer code. It checks geometry and animation before game-specific procedural adjustments. Rendering performance, UI, lighting and final pixels need a separate comparison on the target hardware.
 
 The adapters deliberately depend on specific source declarations and a known scenario. Review changed files and update the adapters when the game moves. Preserve the original as a control and record both revisions. A match on the sample cannot establish compatibility with every save or later game version.
+
+## Geonomos 0.7 at game revision [29f8b2d](https://github.com/matt-azar/dinosaur-park/commit/29f8b2d951ef4ef274a0886abe0e612096428a8f)
+
+The [management comparisons](../tools/compare-management.zig) check default key bindings, frame statistics, stereo gains at 4,096 positions and tree placement across 448 brush settings. The camera comparison also checks foliage obstruction. These checks use reference functions from the pinned game. The [market example](management.md) tests the engine's own pricing, reporting and objective APIs separately.
+
+The disposable simulator connects `geo.events.ObservedStream` to the game's existing log. This preserves game-specific message formatting and saves. Geonomos tests its own notification history separately.
+
+| Check | Linux x86-64 |
+| --- | --- |
+| Ordinary opening and year | 1,771 opening events plus 8,341 further events through tick 172,800. Both builds produced identical logs, the same checkpoint and five matching reports. |
+| Annual checkpoint SHA-256 | `669a11b9380e17231a4ca558ef94c7ef9fd2901af6f79952ca100fbeaf89c6e1` |
+| Modified worker stress scenario | 1,025 animals released, 6,178 events through tick 603. Logs and checkpoints matched. |
+| Distant geometry | 12 models, 457,968 full triangles and 195,446 distant triangles at resolution 48. The comparison checks the reduced indices and compares the original animation against the reference. |
+
+Triangle counts measure geometry submitted. Visual quality and frame time still need testing on target hardware. The game checkout and its shipped executable are unchanged.
 
 ## Observations at game revision [45aaae5](https://github.com/matt-azar/dinosaur-park/commit/45aaae516c94960f6101e0d08530d4c071584f1c)
 

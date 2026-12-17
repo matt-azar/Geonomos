@@ -9,6 +9,9 @@ trap 'rm -rf -- "$temp"' EXIT
 cp "$source_dir"/engine/{clock,format,save,slots,catalog}.zig "$temp/"
 # Zig resolves even unused import paths. The fixture never loads a catalog,
 # so any dependency on the game data below must fail at compile time.
+if [[ -f "$source_dir/engine/desktop_lock.zig" ]]; then
+    cp "$source_dir/engine/desktop_lock.zig" "$temp/"
+fi
 mkdir "$temp/data"
 touch "$temp"/{resources,save_test,catalog_test,data/building,data/research,data/species,data/settings}.zig
 cat > "$temp/reference.zig" <<'ZIG'

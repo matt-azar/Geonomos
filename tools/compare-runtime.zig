@@ -108,3 +108,33 @@ test "runtime comparison: stable rows and holes through 10,000 edits" {
         }
     }
 }
+
+test "persistent history tracks unread notices independently of event delivery" {
+    if (comptime !@hasField(ref.events.Stream, "log")) return error.SkipZigTest;
+    var reference = ref.events.Stream{};
+    var history = geo.notices.History(200, 96){};
+    for (0..2100) |i| {
+        const minor = i % 3 == 0;
+        const event = ref.events.Event{ .tick = i / 2, .kind = if (minor) .storm_passed else .storm_started, .detail = "north" };
+        reference.emit(event);
+        const id = try history.append(.{ .tick = i / 2, .severity = if (minor) .success else .warning, .minor = minor, .text = "north" });
+        if (i % 421 == 0) {
+            reference.log.read();
+            history.markRead();
+        }
+        if (i % 4 == 0) reference.clear();
+        try t.expectEqual(reference.log.unread, history.unread);
+        try t.expectEqual(reference.log.count(), history.count());
+        try t.expectEqual(reference.log.total, id);
+        for ([_]u64{ id, id -| 199, id -| 200 }) |serial| {
+            const old = reference.log.find(serial);
+            const row = history.find(serial);
+            try t.expectEqual(old == null, row == null);
+            if (old) |e| {
+                try t.expectEqual(e.tick, row.?.tick);
+                try t.expectEqualStrings(e.detail(), row.?.text());
+                try t.expectEqual(e.display().minor, row.?.minor);
+            }
+        }
+    }
+}

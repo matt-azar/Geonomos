@@ -185,6 +185,12 @@ pub const Brush = struct {
     z: f64,
     radius: f64,
     operation: union(enum) { shift: f32, level: f32 },
+    /// Optional mask in corner order. Nonzero corners are protected.
+    locked: ?[]const u8 = null,
+    /// Smoothstep and edge weight support grading and basin excavation.
+    falloff: enum { quartic, smoothstep } = .quartic,
+    strength: f64 = 1,
+    edge_weight: f64 = 0,
     min: f32 = -std.math.floatMax(f32),
     max: f32 = std.math.floatMax(f32),
 
@@ -197,6 +203,8 @@ pub const Brush = struct {
     pub fn preview(self: Brush, field: HeightField, edit: *Edit) !?Dirty {
         edit.clear();
         errdefer edit.clear();
+        if (self.locked) |mask| if (mask.len != field.heights.len) return error.InvalidMask;
+        if (!(self.strength >= 0 and self.strength <= 1 and self.edge_weight >= 0 and self.edge_weight <= 1)) return error.InvalidBrush;
         const amount = switch (self.operation) {
             .shift, .level => |v| v,
         };
@@ -213,9 +221,16 @@ pub const Brush = struct {
             const dx = (@as(f64, @floatFromInt(x)) * field.cell - self.x) / self.radius;
             const dz = (@as(f64, @floatFromInt(z)) * field.cell - self.z) / self.radius;
             const d2 = dx * dx + dz * dz;
-            if (!(d2 < 1)) continue;
-            const strength = (1 - d2) * (1 - d2);
+            if (d2 > 1) continue;
+            const t = 1 - @sqrt(d2);
+            const weight = switch (self.falloff) {
+                .quartic => (1 - d2) * (1 - d2),
+                .smoothstep => t * t * (3 - 2 * t),
+            };
+            const strength = self.strength * (self.edge_weight + (1 - self.edge_weight) * weight);
+            if (strength == 0) continue;
             const index = z * (field.width + 1) + x;
+            if (self.locked) |mask| if (mask[index] != 0) continue;
             const before: f64 = field.heights[index];
             if (!std.math.isFinite(before)) return error.InvalidHeight;
             const delta: f64 = switch (self.operation) {
@@ -254,4 +269,76 @@ test "a clipped brush dirties neighboring cells, clamps and undoes" {
     try t.expect(try brush.preview(field, &edit) == null);
     brush.radius = -1;
     try t.expectError(error.InvalidBrush, brush.preview(field, &edit));
+}
+
+/// Stable scatter across a drag. The occupancy mask may include buffers
+/// around existing sites. Output is in row order. Discard scratch on error.
+pub const Scatter = struct {
+    center: @import("layout.zig").Point,
+    radius: u8,
+    spacing: u8,
+    density: f64,
+    stroke: u32,
+
+    pub fn plan(self: Scatter, width: u16, depth: u16, blocked: []const u8, scratch: []@import("layout.zig").Point) ![]const @import("layout.zig").Point {
+        if (self.center.x >= width or self.center.z >= depth or blocked.len != @as(usize, width) * depth or !(self.density >= 0 and self.density <= 1)) return error.InvalidScatter;
+        const x0 = self.center.x -| self.radius;
+        const z0 = self.center.z -| self.radius;
+        const x1 = @min(width - 1, self.center.x +| self.radius);
+        const z1 = @min(depth - 1, self.center.z +| self.radius);
+        var n: usize = 0;
+        for (z0..z1 + 1) |z| site: for (x0..x1 + 1) |x| {
+            const dx: i64 = @as(i64, @intCast(x)) - self.center.x;
+            const dz: i64 = @as(i64, @intCast(z)) - self.center.z;
+            if (dx * dx + dz * dz > @as(i64, self.radius) * (@as(i64, self.radius) + 1) or blocked[z * width + x] != 0) continue;
+            const a = @as(i64, @intCast(x)) * 29 + 7 + @as(i64, self.stroke) * 131;
+            const b = @as(i64, @intCast(z)) * 53 + 11 + @as(i64, self.stroke) * 77;
+            const h = (a *% 73856093) ^ (b *% 19349663);
+            const draw = (h ^ (h >> 13)) *% 1274126177;
+            if (self.density < 1 and @as(f64, @floatFromInt(draw & 0xffff)) >= self.density * 65535) continue;
+            var i = n;
+            while (i > 0) {
+                i -= 1;
+                const prev = scratch[i];
+                if (z - prev.z > self.spacing) break;
+                if (@max(x, prev.x) - @min(x, prev.x) <= self.spacing) continue :site;
+            }
+            if (n >= scratch.len) return error.ShortScratch;
+            scratch[n] = .{ .x = @intCast(x), .z = @intCast(z) };
+            n += 1;
+        };
+        return scratch[0..n];
+    }
+};
+test "basin grading leaves protected corners unchanged through undo" {
+    const check = std.testing;
+    var heights: [25]f32 = @splat(2);
+    var mask: [25]u8 = @splat(0);
+    mask[11] = 1;
+    const field = try HeightField.init(&heights, 4, 4, 1);
+    var edit = Edit.init(check.allocator);
+    defer edit.deinit();
+    const brush = Brush{ .x = 2, .z = 2, .radius = 2, .operation = .{ .level = -2 }, .strength = 0.75, .falloff = .smoothstep, .locked = &mask };
+    _ = try brush.preview(field, &edit);
+    try edit.apply(&heights, .forward);
+    try check.expectEqual(-1, heights[12]);
+    try check.expectEqual(2, heights[11]);
+    try check.expectEqual(0.5, heights[13]);
+    try edit.apply(&heights, .reverse);
+    try check.expectEqual(2, heights[12]);
+}
+test "scatter respects spacing, clipped edges and repeatability" {
+    const check = std.testing;
+    var cells: [64]u8 = @splat(0);
+    cells[0] = 1;
+    var a: [64]@import("layout.zig").Point = undefined;
+    var b: @TypeOf(a) = undefined;
+    const brush = Scatter{ .center = .{ .x = 1, .z = 1 }, .radius = 6, .stroke = 32, .density = 0.7, .spacing = 1 };
+    const sites = try brush.plan(8, 8, &cells, &a);
+    try check.expectEqualSlices(@TypeOf(a[0]), sites, try brush.plan(8, 8, &cells, &b));
+    try check.expect(sites.len > 1);
+    for (sites, 0..) |p, i| {
+        try check.expect(p.index(8) != 0);
+        for (sites[0..i]) |q| try check.expect(p.z - q.z > 1 or @max(p.x, q.x) - @min(p.x, q.x) > 1);
+    }
 }

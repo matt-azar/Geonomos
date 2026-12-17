@@ -86,6 +86,23 @@ test "full native window draws, handles input, saves, restores and replays the C
     try t.expectEqual(first, try d.frame());
     try t.expect(!app.renderer.stats.shadows_baked and !app.renderer.stats.landscape_drawn);
 
+    try d.key(.g);
+    try t.expect(app.panel.open);
+    try t.expect(try d.frame() != first);
+    try win.post(.{ .move = .{ .x = 500, .y = 340 } });
+    try win.post(.{ .wheel = 2 });
+    try d.drain();
+    try t.expect(app.panel.zoom > 1);
+    try d.key(.home);
+    try t.expectEqual(1, app.panel.zoom);
+    try d.key(.escape);
+    try t.expect(!app.panel.open);
+    try d.key(.p);
+    app.frame_ns = std.time.ns_per_ms;
+    _ = try d.frame();
+    try t.expect(app.panel.samples.len > 0);
+    _ = try d.frame();
+    try d.key(.p);
     try d.click(.sound);
     try t.expect(c.sound);
     try app.update(0);

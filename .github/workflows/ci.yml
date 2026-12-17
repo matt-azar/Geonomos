@@ -32,6 +32,7 @@ jobs:
           zig build mill
           zig build dispatch
           zig build depot
+          zig build market
           zig build pack -- create zig-out/sample.pack examples/models windmill.glb
           zig build pack -- verify zig-out/sample.pack
           zig build web

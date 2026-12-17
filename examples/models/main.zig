@@ -55,6 +55,8 @@ const Viewer = struct {
     renderer: desktop.Renderer,
     pose: *geo.model.Pose,
     revision: u64 = 1,
+    coarse: []const []const u32,
+    distant: bool = false,
     playback: geo.model.Playback,
     center: V,
     span: f32,
@@ -120,6 +122,12 @@ const Viewer = struct {
 
     pub fn draw(self: *Viewer, size: Size, drawable: Size) !void {
         const camera = try geo.perspective.Camera.orbit(self.center, self.yaw, self.pitch, self.span * 1.96 * self.zoom / @min(1, size.aspect()), .{ .vertical_fov = 0.69, .aspect = size.aspect(), .near = self.span * 0.008, .far = self.span * 32 / @min(1, size.aspect()) });
+        const far = geo.perspective.distant(camera.coverage(.{ .center = self.center, .radius = self.span / 2 }), 0.3, 0.08, self.distant);
+        if (far != self.distant) {
+            self.distant = far;
+            self.revision += 1;
+            for (self.pose.draws, self.pose.parts, self.coarse) |*draw_call, part, indices| draw_call.indices = if (far) indices else part.indices;
+        }
         try self.renderer.draw(drawable, .fromPerspective(camera, self.revision), self.pose.draws);
     }
 };
@@ -185,7 +193,15 @@ pub fn main(init: std.process.Init) !void {
     const hidden = options.capture != null or options.check;
     var win = try desktop.Window.open(.{ .title = "Geonomos", .width = 1080, .height = 900, .hidden = hidden });
     defer win.deinit();
+    const coarse = try temp.alloc([]const u32, pose.parts.len);
+    var built: usize = 0;
+    defer for (coarse[0..built]) |indices| a.free(indices);
+    for (pose.parts, coarse) |part, *dest| {
+        dest.* = try geo.detail.reduce(a, part.*, 48);
+        built += 1;
+    }
     var app = Viewer{
+        .coarse = coarse,
         .window = &win,
         .center = center,
         .span = span,
@@ -227,6 +243,12 @@ pub fn main(init: std.process.Init) !void {
         try app.renderer.read(second);
         if (!app.renderer.stats.shadows_baked or app.renderer.stats.draw_calls == 0 or std.mem.eql(u8, first, second)) return error.NoAnimation;
         std.debug.print("Animated frame verified, {d} draws including shadows\n", .{app.renderer.stats.draw_calls});
+        app.zoom = 5;
+        try app.draw(win.size(), size);
+        if (!app.distant) return error.NoDistantDetail;
+        app.zoom = 1;
+        try app.draw(win.size(), size);
+        if (app.distant) return error.NoNearDetail;
         if (options.file == null) {
             // Exercise the same indexed mesh with and without a texture
             // on the same pose, including removal of the UV attribute.

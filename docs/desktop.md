@@ -12,6 +12,8 @@ Use Zig 0.17.1. The tested runtime here is Linux x86-64 with SDL 2.32 and Mesa. 
 
 ## Play and inspect
 
+Use `zig build play -- --map --size 1100x760 --ticks 900 --capture survey.png` to capture a live map at tick 900.
+
 | Input | Action |
 | --- | --- |
 | Click or drag with Inspect | Select a subject or pan the camera |
@@ -22,6 +24,8 @@ Use Zig 0.17.1. The tested runtime here is Linux x86-64 with SDL 2.32 and Mesa. 
 | Ctrl/Cmd + Z | Undo construction if the edit is still safe |
 | Space, period | Pause or resume, step one tick while paused |
 | M | Toggle sound, initially muted |
+| G | Toggle the [visitor map](management.md#inspect-a-running-world). Scroll to zoom, Home to reset, click to recenter or Esc to close |
+| P | Toggle mean and 95th percentile frame times and peak triangle count |
 | V, B, F | Select the next guest, next deer or toggle follow |
 | Escape | Cancel the current gesture, selection, tool or replay, then open the menu |
 | F1, F11, F12 | Guide, full screen, capture PNG |

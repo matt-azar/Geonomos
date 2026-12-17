@@ -48,7 +48,12 @@ pub fn Queue(comptime Action: type) type {
             s,
             "pub const Stream = struct",
             "const t = std.testing;",
-            'pub const Stream = @import("geonomos").events.Stream(Event, capacity);\n\n',
+            (
+                'pub const Stream = @import("geonomos").events.ObservedStream(Event, capacity, '
+                '@import("park_log.zig").Log);\n\n'
+                if 'log: @import("park_log.zig")' in s
+                else 'pub const Stream = @import("geonomos").events.Stream(Event, capacity);\n\n'
+            ),
         ),
     )
 

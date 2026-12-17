@@ -12,7 +12,7 @@ const Kind = @import("models.zig").Kind;
 const Allocator = std.mem.Allocator;
 
 const usage =
-    \\alder-reach [--size 1280x800] [--load FILE | --replay FILE] [--ticks N] [--capture FILE]
+    \\alder-reach [--map] [--size 1280x800] [--load FILE | --replay FILE] [--ticks N] [--capture FILE]
     \\Open an interactive nature reserve. F1 opens the guide. F5 saves, F9 restores,
     \\F6 records, F10 replays, F11 toggles full screen and F12 captures a PNG.
     \\Use --capture for a single frame, optionally after N ticks. Minimum size 800x540.
@@ -20,6 +20,7 @@ const usage =
 ;
 
 const Options = struct {
+    map: bool = false,
     width: u16 = 1280,
     height: u16 = 800,
     load: ?[]const u8 = null,
@@ -33,6 +34,10 @@ const Options = struct {
         while (i < args.len) : (i += 1) {
             const name = args[i];
             if (std.mem.eql(u8, name, "--help")) return null;
+            if (std.mem.eql(u8, name, "--map")) {
+                opt.map = true;
+                continue;
+            }
             i += 1;
             if (i == args.len) return error.MissingArgument;
             const value = args[i];
@@ -58,6 +63,10 @@ const Options = struct {
 };
 
 pub const App = struct {
+    window: *const desk.Window,
+    panel: @import("survey.zig").Panel = .{},
+    frame_ns: u64 = 0,
+    update_ns: u64 = 0,
     state: client.Client,
     renderer: desk.Renderer,
     painter: desk.ui.Painter,
@@ -84,7 +93,7 @@ pub const App = struct {
         var state = try client.Client.init(a, io, dir, win.size());
         errdefer state.deinit();
         try state.layout(&painter.canvas, .{});
-        return .{ .state = state, .renderer = renderer, .painter = painter, .display = display, .software = renderer.software() };
+        return .{ .window = win, .state = state, .renderer = renderer, .painter = painter, .display = display, .software = renderer.software() };
     }
 
     pub fn deinit(self: *App) void {
@@ -109,6 +118,7 @@ pub const App = struct {
             // opened by one of them must already block the next click.
             try state.layout(&self.painter.canvas, .{});
         }
+        if (try self.panel.event(state, ev)) return true;
         switch (state.event(ev)) {
             .none => {},
             .exit => return false,
@@ -130,6 +140,9 @@ pub const App = struct {
     pub fn update(self: *App, elapsed_ns: u64) !void {
         // Suspend while unfocused, and discard long OS stalls in this
         // interactive example. A steady clock still advances exactly at 15 Hz.
+        const start_at = self.window.ticks();
+        self.frame_ns = elapsed_ns;
+        defer self.update_ns = self.window.elapsedNs(start_at, self.window.ticks());
         try self.state.update(@min(elapsed_ns, std.time.ns_per_s));
         if (self.state.sound and self.focused) self.sound.?.emit(&self.state);
         self.state.cue = null;
@@ -137,6 +150,7 @@ pub const App = struct {
 
     pub fn draw(self: *App, size: desk.Size, pixels: desk.Size) !void {
         const s = &self.state;
+        const draw_at = self.window.ticks();
         const g = s.game();
         s.size = size;
         const camera = try s.orbit.view(size);
@@ -159,7 +173,12 @@ pub const App = struct {
         }, &draws);
         self.previous = camera;
         try s.layout(&self.painter.canvas, mark);
+        try self.panel.draw(s, &self.painter.canvas);
         try self.painter.draw(size, pixels);
+        if (self.frame_ns > 0) {
+            self.panel.samples.push(.{ .frame = self.frame_ns, .update = self.update_ns, .draw = self.window.elapsedNs(draw_at, self.window.ticks()), .triangles = self.renderer.stats.triangles, .calls = self.renderer.stats.draw_calls });
+            self.frame_ns = 0;
+        }
         if (self.screenshot) {
             self.screenshot = false;
             self.capture(s.dir, "alder-reach.png") catch {
@@ -186,6 +205,7 @@ pub const App = struct {
         } else {
             for (0..opt.ticks) |_| try s.game().step();
         }
+        self.panel.open = opt.map;
         s.message = null;
     }
 };

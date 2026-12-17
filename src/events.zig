@@ -110,9 +110,16 @@ test "same-tick FIFO, out-of-order deadlines, cancellation and atomic batch" {
 /// that must run and Stream for notifications to a slower consumer. Values
 /// are shallow copies, so borrowed data must remain live until consumed.
 pub fn Stream(comptime T: type, comptime capacity: usize) type {
+    return ObservedStream(T, capacity, void);
+}
+
+/// An optional value-owned observer receives every emission before the
+/// transient FIFO can overflow. Draining or clearing the FIFO preserves it.
+pub fn ObservedStream(comptime T: type, comptime capacity: usize, comptime Observer: type) type {
     if (capacity == 0) @compileError("an observation stream needs at least one slot");
     return struct {
         const Self = @This();
+        log: Observer = if (Observer == void) {} else .{},
         buffer: [capacity]T = undefined,
         read: usize = 0,
         write_at: usize = 0,
@@ -121,6 +128,7 @@ pub fn Stream(comptime T: type, comptime capacity: usize) type {
 
         /// Keep the most recent observations, even if the host is suspended.
         pub fn emit(self: *Self, value: T) void {
+            if (Observer != void) self.log.record(value);
             self.buffer[self.write_at] = value;
             self.write_at = (self.write_at + 1) % capacity;
             if (self.len < capacity) {

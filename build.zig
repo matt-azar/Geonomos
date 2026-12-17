@@ -100,6 +100,7 @@ pub fn build(b: *std.Build) void {
         .{ "mill", "examples/mill.zig", "mill", "Compare sawmill staffing with limited production and delivery space" },
         .{ "dispatch", "examples/dispatch.zig", "dispatch", "Assign deliveries with limited gate access" },
         .{ "depot", "examples/depot.zig", "depot", "Schedule a delivery through a sliding gate" },
+        .{ "market", "examples/market.zig", "market", "Compare two market layouts over five days" },
         .{ "geo-pack", "tools/pack.zig", "pack", "Create, inspect or verify a game resource pack" },
         .{ "valley", "examples/valley/main.zig", "valley", "Manage an alpine reserve using the same simulation as the 3D demo" },
         .{ "routes", "bench/routes.zig", "bench-routes", "Compare A* and shared routes for 1,024 visitors" },

@@ -2,7 +2,7 @@
 
 Geonomos is an open-source 3D simulation and management game engine in development, written in Zig.
 
-**0.6.0-dev** runs as a native desktop game, a headless simulation or a WebAssembly application. Build a world with stable entities, scheduled events and deterministic random streams. Record and replay decisions, route crowds and edit terrain in real time. Use **Zig 0.17.1**.
+**0.7.0-dev** runs as a native desktop game, a headless simulation or a WebAssembly application. Build a world with stable entities, scheduled events and deterministic random streams. Record and replay decisions, route crowds and edit terrain in real time. Use **Zig 0.17.1**.
 
 ## Manage Alder Reach
 
@@ -14,7 +14,7 @@ Run the reserve in a native window. The [desktop runtime](docs/desktop.md) needs
 zig build play
 ```
 
-Press **F1** for the guide and **M** to enable [sound](docs/audio.md). Drag to lay trails, add a lookout and select a visitor to follow their journey. `zig build desktop` installs the standalone executable in `zig-out/bin`.
+Press **F1** for the guide and **M** to enable [sound](docs/audio.md). Press **G** for the live visitor map and **P** for frame statistics. Drag to lay trails, add a lookout and select a visitor to follow their journey. `zig build desktop` installs the standalone executable in `zig-out/bin`.
 
 For an offline browser copy, use Zig 0.17.1 and Python 3.
 
@@ -34,6 +34,10 @@ zig build valley -- --expand --ticks 5400
 ```
 
 The expansion increases visits from 133 to 171 and leaves the reserve $248 ahead. [Alder Reach](docs/alder-reach.md) shows how to combine the engine systems and compare changes using the same seed. The [world editing guide](docs/world.md) covers terrain brushes, building previews, undo, picking and movement.
+
+### Test a business decision
+
+`zig build market` compares one market stall with two over five days. The second stall serves 13 more customers and leaves $7 more in cash after construction. The [management guide](docs/management.md) walks through the construction quote, sales reports, cash objective and notification history.
 
 ## Plan deliveries and production
 

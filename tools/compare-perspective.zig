@@ -112,3 +112,18 @@ test "actual minimap terrain and water picks with a rotating camera and sky miss
     }
     try t.expect(land > 0 and water > 0 and misses > 0);
 }
+
+test "foreground fade for tracking and ordinary views" {
+    if (comptime !@hasDecl(ref.bounds, "Foliage")) return error.SkipZigTest;
+    if (comptime !@hasDecl(ref.bounds.Foliage, "fadeTo")) return error.SkipZigTest;
+    var rng = geo.rng.at(109, 7, 4, 6);
+    for (0..4096) |i| {
+        const eye = [3]f32{ 0, 3, @floatCast(rng.range(1, 65)) };
+        const target = [3]f32{ 0, 2, -6 };
+        const p = [3]f32{ @floatCast(rng.range(-7, 7)), 0, @floatCast(rng.range(-10, 30)) };
+        const park_tree = ref.bounds.Foliage{ .base = p, .height = 8, .radius = 2 };
+        const tree = geo.detail.Foliage{ .base = vector(p), .height = 8, .radius = 2 };
+        const distance = vector(eye).minus(vector(target)).length();
+        try t.expectApproxEqAbs(park_tree.fadeTo(eye, target, distance, i % 2 == 0), tree.obstruction(vector(eye), vector(target), i % 2 == 0), 0.00002);
+    }
+}
