@@ -30,7 +30,25 @@ pub fn build(b: *std.Build) void {
             },
         }),
     });
-    b.step("desktop", "Install the standalone Alder Reach desktop executable").dependOn(&b.addInstallArtifact(game, .{}).step);
+    const install_desktop = b.step("desktop", "Install the standalone game and model viewer");
+    install_desktop.dependOn(&b.addInstallArtifact(game, .{}).step);
+    const viewer = b.addExecutable(.{
+        .name = "model-viewer",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("examples/models/main.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "geonomos", .module = geo },
+                .{ .name = "geonomos_desktop", .module = desktop },
+            },
+        }),
+    });
+    install_desktop.dependOn(&b.addInstallArtifact(viewer, .{}).step);
+    tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = viewer.root_module })).step);
+    const inspect = b.addRunArtifact(viewer);
+    inspect.addPassthruArgs();
+    b.step("inspect", "View a GLB file or inspect the animated mill").dependOn(&inspect.step);
     tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = game.root_module })).step);
     const launch = b.addRunArtifact(game);
     launch.addPassthruArgs();
@@ -53,7 +71,16 @@ pub fn build(b: *std.Build) void {
         host_test.setEnvironmentVariable("SDL_VIDEODRIVER", "offscreen");
         host_test.setEnvironmentVariable("LIBGL_ALWAYS_SOFTWARE", "1");
     }
-    b.step("check-desktop", "Test the standalone game in a hidden SDL2 window").dependOn(&host_test.step);
+    const check_desktop = b.step("check-desktop", "Exercise the game and model viewer in hidden windows");
+    check_desktop.dependOn(&host_test.step);
+    const viewer_test = b.addRunArtifact(viewer);
+    viewer_test.addArg("--check");
+    viewer_test.has_side_effects = true;
+    if (target.result.os.tag == .linux) {
+        viewer_test.setEnvironmentVariable("SDL_VIDEODRIVER", "offscreen");
+        viewer_test.setEnvironmentVariable("LIBGL_ALWAYS_SOFTWARE", "1");
+    }
+    check_desktop.dependOn(&viewer_test.step);
     const api = b.addLibrary(.{ .name = "geonomos", .root_module = geo });
     const reference = b.addInstallDirectory(.{
         .source_dir = api.getEmittedDocs(),
@@ -72,6 +99,8 @@ pub fn build(b: *std.Build) void {
         .{ "orchard", "examples/orchard.zig", "orchard", "Simulate pollinators and save or restore a checkpoint" },
         .{ "mill", "examples/mill.zig", "mill", "Compare sawmill staffing with limited production and delivery space" },
         .{ "dispatch", "examples/dispatch.zig", "dispatch", "Assign deliveries with limited gate access" },
+        .{ "depot", "examples/depot.zig", "depot", "Schedule a delivery through a sliding gate" },
+        .{ "geo-pack", "tools/pack.zig", "pack", "Create, inspect or verify a game resource pack" },
         .{ "valley", "examples/valley/main.zig", "valley", "Manage an alpine reserve using the same simulation as the 3D demo" },
         .{ "routes", "bench/routes.zig", "bench-routes", "Compare A* and shared routes for 1,024 visitors" },
         .{ "batch", "bench/batch.zig", "bench-batch", "Compare independent paths across one, two and four workers" },
@@ -89,7 +118,7 @@ pub fn build(b: *std.Build) void {
             }),
         });
         const run = b.addRunArtifact(program);
-        if (comptime std.mem.eql(u8, spec[2], "orchard") or std.mem.eql(u8, spec[2], "valley") or std.mem.eql(u8, spec[2], "bench-batch")) run.addPassthruArgs();
+        if (comptime std.mem.eql(u8, spec[2], "orchard") or std.mem.eql(u8, spec[2], "valley") or std.mem.eql(u8, spec[2], "bench-batch") or std.mem.eql(u8, spec[2], "pack")) run.addPassthruArgs();
         b.step(spec[2], spec[3]).dependOn(&run.step);
         if (comptime !std.mem.startsWith(u8, spec[1], "bench/")) {
             b.installArtifact(program);

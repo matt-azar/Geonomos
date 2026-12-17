@@ -1,19 +1,40 @@
 # Separating Geonomos from Dinosaur Park
 
-The goal is to run Dinosaur Park directly on Geonomos. Geonomos owns the reusable simulation, game loop, presentation and platform services. Dinosaur Park owns the park's rules, content, UI design and save schema. Build and exercise the engine independently with original examples before moving the game.
+The goal is to run Dinosaur Park directly on Geonomos. Geonomos owns reusable simulation, presentation and platform services. Dinosaur Park owns its rules, content, UI design and save schema. Extract stable systems against a reviewed game revision while both projects evolve. Switch the game only when its own build can pass the relevant comparisons, including timing on representative saves.
 
-## Check the current standalone game
+## Reproduce the comparison
 
-Start each extraction by checking the [game integration ledger](https://github.com/matt-azar/dinosaur-park/blob/dev/docs/handoffs/geonomos.md) and reviewing changes on Dinosaur Park’s `dev` branch, including `engine/` and `native/src/`. A local checkout may be on a different branch. Keep game source out of the engine package.
+Read the [game integration ledger](https://github.com/matt-azar/dinosaur-park/blob/dev/docs/handoffs/geonomos.md) and review changes to `engine/` and `native/src/` on the game's `dev` branch. Run the following from a clean Geonomos checkout with Zig 0.17.1, Bash, Git, Python 3 and an authenticated GitHub CLI with read access to the game.
 
 ```sh
 tools/compare-park.sh
-tools/compare-park.sh 880bc1673e81aba9a22bc3685332e55f8cca7a15
+rev=45aaae516c94960f6101e0d08530d4c071584f1c
+tools/compare-park.sh "$rev" --standalone --models
 ```
 
-The first command prints the current game revision. Pass a reviewed full commit ID to fetch eleven reference files, verify their Git blob IDs, compile them locally and run eight comparisons. This optional check uses Git, GitHub CLI, jq, Bash and Zig 0.17.1. It runs against the current Geonomos working tree and discards the game files on exit. Record the Geonomos commit from a clean tree for reproducible results.
+The first command only reports the current game revision. A full commit ID opts into **compiling and running code from that revision**. The script verifies each download against the pinned Git blob ID in a temporary directory under `.zig-cache` and removes that directory on exit. No local game checkout is used. The normal build, tests and CI require no access to Dinosaur Park.
 
-The standalone clock check compares 16,384 frames, including long stalls, speed changes, pauses and single steps. To match the game, use a 15 Hz clock, call `accumulateLimited(elapsed_ns, 8)` and consume all due ticks before drawing. This preserves fractional time while dropping excess whole ticks. Ordinary `accumulate` still queues all ticks. The comparisons cover individual systems. Full park saves, event logs and viewer output need separate checks.
+- Omit both flags to compare individual systems. The tests cover random draws, scheduling, [commands, events and rows](commands.md), [finance](finance.md), [packs](resources.md), [images](png.md), storage, jobs, terrain, spatial queries, routes, [water and erosion](hydrology.md), [driver motion](vehicle.md), [save directories](slots.md) and [camera and picking](perspective.md).
+- `--standalone` builds the original simulator and a second [disposable build](../tools/standalone.py) that uses Geonomos for random streams, the command queue, observation stream, clock pacing, worker chunks, row storage, pack I/O and gate motor updates. The game still supplies the save schema, command types, game rules, map and approach behavior. The adapter keeps the game's pack identifier. A focused gate test covers paired leaves, saving and closing even if no vehicle opens a gate in the scenario.
+- `--models` additionally compares the game's [rigged models](model.md#verify-against-the-standalone-game) and external textures with its viewer code. It checks geometry and animation before game-specific procedural adjustments. Rendering performance, UI, lighting and final pixels need a separate comparison on the target hardware.
+
+The adapters deliberately depend on specific source declarations and a known scenario. Review changed files and update the adapters when the game moves. Preserve the original as a control and record both revisions. A match on the sample cannot establish compatibility with every save or later game version.
+
+## Observations at game revision [45aaae5](https://github.com/matt-azar/dinosaur-park/commit/45aaae516c94960f6101e0d08530d4c071584f1c)
+
+| Check | Result on Linux x86-64 |
+| --- | --- |
+| Standalone CLI | Identical packs, listings, new island and paced checkpoints at 3 and 59 FPS |
+| Park opening | Seed 12345, map size 128, the original `engine/examples/park.json` and 41,200 ticks. The single-worker control and four-worker candidate produced the same 1,667 events and final save byte for byte. |
+| Resume | Both builds loaded the other's save at tick 1,100 with commands still pending. Both concatenated logs and both final saves matched the uninterrupted control. |
+| [Worker stress test](../tools/stress_park.py) | 1,025 animals released, five removed, 6,182 events through tick 603. Logs and saves matched and helper threads processed work. This temporary sandbox increases starting funds and accelerates incubation. |
+| Asset comparison | 12 GLBs, 242 joints and 24 clips. Maximum position difference below 0.0000032 model units over 2,952,700 samples. Decoded pixels matched for 36 PNGs and 108 resizes. |
+
+For the ordinary opening, the final save SHA-256 was `2f7f1d88a96a82eac86791d7935952632119b4a416d3ccf5bdf75e0147e83d53` and the event log SHA-256 was `d0df79d8ca49488a59318e91e2829c94d2104afe26c15c23aad149b2fae240a6`.
+
+The clock comparison includes 16,384 frames with long stalls, speed changes, pauses and single steps. To match the game, use a 15 Hz clock, call `accumulateLimited(elapsed_ns, 8)` and consume all due ticks before drawing. This preserves fractional time while dropping excess whole ticks. Ordinary `accumulate` queues all ticks.
+
+The [depot](depot.md) exercises the generic gate controller, vehicle and ledger together. [Timed services](service.md) have independent tests. Guest choices, pricing, the game's full save directory format and its viewer still belong to the game. The standalone comparison leaves those components in place.
 
 ## First compatibility check
 

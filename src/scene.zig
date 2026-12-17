@@ -53,14 +53,33 @@ pub const Style = packed struct(u32) {
     reserved: u24 = 0,
 };
 
+/// One UV pair per vertex, origin at the top left. Pixels are RGBA8 and
+/// surfaces are opaque. Change the revision when the mapping changes.
+pub const Albedo = struct {
+    uv: []const [2]f32,
+    pixels: []const u8,
+    width: u32,
+    height: u32,
+    repeat: bool = true,
+
+    pub fn valid(self: Albedo, vertex_count: usize) bool {
+        return self.width != 0 and self.height != 0 and self.uv.len == vertex_count and
+            self.pixels.len % 4 == 0 and @as(u64, self.width) * self.height == self.pixels.len / 4;
+    }
+};
+
 /// A short-lived, non-owning view. The host may use the original batch,
 /// separate slices, or a subset of the instances for a second view.
-pub const Draw = extern struct {
+pub const Draw = struct {
     vertices: [*]const Vertex,
     vertex_count: usize,
     instances: [*]const Instance,
     instance_count: usize,
     style: Style,
+    /// Empty for unindexed triangle lists. Indexed topology stays fixed
+    /// until the scene revision changes, even if vertex positions move.
+    indices: []const u32 = &.{},
+    albedo: ?Albedo = null,
 
     pub fn init(vertices: []const Vertex, instances: []const Instance, style: Style) Draw {
         return .{ .vertices = vertices.ptr, .vertex_count = vertices.len, .instances = instances.ptr, .instance_count = instances.len, .style = style };
@@ -229,7 +248,7 @@ test "draw views borrow the data and preserve the renderer ABI" {
     try t.expectEqual(36, draw.vertex_count);
     try t.expectEqual(1, draw.instance_count);
     try t.expectEqual(@as(u32, 165), @as(u32, @bitCast(draw.style)));
-    try t.expectEqual(4 * @sizeOf(usize), @offsetOf(Draw, "style"));
+    try t.expectEqual(0, draw.indices.len);
     try t.expectEqual(28, @sizeOf(Vertex));
     try t.expectEqual(52, @sizeOf(Instance));
 }

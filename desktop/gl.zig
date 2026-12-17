@@ -28,6 +28,8 @@ pub const cull = 0x0b44;
 pub const blend = 0x0be2;
 pub const polygon_offset = 0x8037;
 pub const array = 0x8892;
+pub const elements = 0x8893;
+pub const unsigned_int = 0x1405;
 pub const stream_draw = 0x88e0;
 pub const static_draw = 0x88e4;
 pub const triangles = 4;
@@ -64,6 +66,7 @@ pub const Api = struct {
     Uniform2f: *const fn (i32, f32, f32) callconv(cc) void,
     Uniform3f: *const fn (i32, f32, f32, f32) callconv(cc) void,
     UniformMatrix3fv: *const fn (i32, i32, u8, [*]const f32) callconv(cc) void,
+    UniformMatrix4fv: *const fn (i32, i32, u8, [*]const f32) callconv(cc) void,
     GenBuffers: Gen,
     DeleteBuffers: Delete,
     BindBuffer: Bind,
@@ -72,9 +75,11 @@ pub const Api = struct {
     DeleteVertexArrays: Delete,
     BindVertexArray: *const fn (u32) callconv(cc) void,
     EnableVertexAttribArray: *const fn (u32) callconv(cc) void,
+    DisableVertexAttribArray: *const fn (u32) callconv(cc) void,
     VertexAttribPointer: *const fn (u32, i32, u32, u8, i32, ?*const anyopaque) callconv(cc) void,
     VertexAttribDivisor: Bind,
     DrawArraysInstanced: *const fn (u32, i32, i32, i32) callconv(cc) void,
+    DrawElementsInstanced: *const fn (u32, i32, u32, ?*const anyopaque, i32) callconv(cc) void,
     DrawArrays: *const fn (u32, i32, i32) callconv(cc) void,
     GenTextures: Gen,
     DeleteTextures: Delete,

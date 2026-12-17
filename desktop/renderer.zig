@@ -7,6 +7,7 @@ const window = @import("window.zig");
 const Size = window.Size;
 const Vec3 = geo.geometry.Vec3;
 const Camera = geo.geometry.Camera;
+const Perspective = geo.perspective.Camera;
 const Allocator = std.mem.Allocator;
 
 const Target = struct {
@@ -42,6 +43,10 @@ const Target = struct {
 const Batch = struct {
     vao: u32 = 0,
     mesh: u32 = 0,
+    indices: u32 = 0,
+    index_count: i32 = 0,
+    uv: u32 = 0,
+    albedo: u32 = 0,
     instances: u32 = 0,
     count: i32 = 0,
     copies: i32 = 0,
@@ -71,16 +76,69 @@ const Batch = struct {
     fn deinit(self: *Batch, api: *const gl.Api) void {
         api.DeleteVertexArrays(1, &self.vao);
         api.DeleteBuffers(1, &self.mesh);
+        if (self.indices != 0) api.DeleteBuffers(1, &self.indices);
+        if (self.uv != 0) api.DeleteBuffers(1, &self.uv);
+        if (self.albedo != 0) api.DeleteTextures(1, &self.albedo);
         api.DeleteBuffers(1, &self.instances);
         self.* = undefined;
     }
 
+    fn material(self: *Batch, api: *const gl.Api, data: geo.scene.Draw) !void {
+        const texture = data.albedo orelse {
+            if (self.albedo != 0) {
+                api.DeleteTextures(1, &self.albedo);
+                self.albedo = 0;
+                api.BindVertexArray(self.vao);
+                api.DisableVertexAttribArray(8);
+                api.BindVertexArray(0);
+            }
+            return;
+        };
+        if (!texture.valid(data.vertex_count)) return error.InvalidTexture;
+        if (@max(texture.width, texture.height) > api.integer(0x0d33)) return error.TextureTooLarge;
+        if (self.uv == 0) api.GenBuffers(1, &self.uv);
+        try api.upload(self.uv, texture.uv, false);
+        api.BindVertexArray(self.vao);
+        api.attribute(8, 2, gl.floats, @sizeOf([2]f32), 0, 0);
+        api.BindVertexArray(0);
+
+        if (self.albedo == 0) api.GenTextures(1, &self.albedo);
+        api.ActiveTexture(0x84c1);
+        defer api.ActiveTexture(0x84c0);
+        api.BindTexture(gl.texture, self.albedo);
+        api.TexImage2D(gl.texture, 0, gl.rgba, @intCast(texture.width), @intCast(texture.height), 0, gl.rgba, gl.bytes, texture.pixels.ptr);
+        api.textureDefaults();
+        if (texture.repeat) {
+            api.TexParameteri(gl.texture, 0x2802, 0x2901);
+            api.TexParameteri(gl.texture, 0x2803, 0x2901);
+        }
+        api.TexParameteri(gl.texture, 0x2801, 0x2703);
+        api.GenerateMipmap(gl.texture);
+    }
+
     fn update(self: *Batch, api: *const gl.Api, data: geo.scene.Draw, dirty: bool) !void {
         const s = data.style;
-        if (!dirty and (!std.meta.eql(s, self.style) or
-            (!s.changing_mesh and self.count != data.vertex_count) or
+        var prior = self.style;
+        if (s.moving) prior.two_sided = s.two_sided;
+        if (!dirty and (!std.meta.eql(s, prior) or
+            (self.albedo != 0) != (data.albedo != null) or
+            ((!s.changing_mesh or self.index_count != 0 or self.albedo != 0) and self.count != data.vertex_count) or
+            self.index_count != data.indices.len or
             (!s.moving and self.total != data.instance_count))) return error.StaleSceneRevision;
         self.style = s;
+        if (dirty) {
+            try self.material(api, data);
+            self.index_count = std.math.cast(i32, data.indices.len) orelse return error.BufferTooLarge;
+            if (self.index_count != 0) {
+                if (@rem(self.index_count, 3) != 0) return error.InvalidTopology;
+                for (data.indices) |i| if (i >= data.vertex_count) return error.InvalidIndex;
+                if (self.indices == 0) api.GenBuffers(1, &self.indices);
+                try api.upload(self.indices, data.indices, false);
+                api.BindVertexArray(self.vao);
+                api.BindBuffer(gl.elements, self.indices);
+                api.BindVertexArray(0);
+            }
+        }
         if (dirty or s.changing_mesh) {
             self.count = std.math.cast(i32, data.vertex_count) orelse return error.BufferTooLarge;
             const vertices = data.vertices[0..data.vertex_count];
@@ -110,6 +168,10 @@ const Uniforms = struct {
     sunDepth: i32,
     preview: i32,
     focusRadius: i32,
+    perspectiveEnabled: i32,
+    perspectiveView: i32,
+    albedo: i32,
+    hasAlbedo: i32,
 
     fn init(api: *const gl.Api, id: u32) Uniforms {
         var value: Uniforms = undefined;
@@ -128,7 +190,7 @@ fn matrix(c: Camera, range: f32) [9]f32 {
     };
 }
 
-const View = struct { camera: Camera, range: f32, focus_radius: f32 };
+const View = struct { camera: Camera, perspective: ?Perspective, range: f32, focus_radius: f32 };
 const Pass = enum { shadow, landscape, live, blend };
 
 pub const Renderer = struct {
@@ -145,15 +207,29 @@ pub const Renderer = struct {
         fragment: []const u8 = "vec4 shade() { return vec4(diffuse(pigment, normalize(face)), 1.); }",
         /// Set null to disable CPU culling for custom vertex deformations.
         cull_margin: ?f32 = 0,
+        /// Recompute the light pass and receivers every frame, including
+        /// moving objects. Leave off to reuse a stationary landscape.
+        live_shadows: bool = false,
     };
     pub const Frame = struct {
         camera: Camera,
+        perspective: ?Perspective = null,
         /// Change on any static edit or change to the batch layout.
         revision: u64,
         time: f32 = 0,
         range: f32 = 100,
         focus_radius: f32 = 0,
         preview: bool = false,
+
+        /// Both lens depth conventions work. The GPU always uses OpenGL's
+        /// negative-one-to-one depth, even for cameras shared with SDL.
+        pub fn fromPerspective(c: Perspective, revision: u64) Frame {
+            return .{
+                .camera = .{ .center = c.eye, .right = c.right, .up = c.up, .back = c.forward.scale(-1), .half_width = 1, .half_height = 1 },
+                .perspective = c,
+                .revision = revision,
+            };
+        }
     };
     pub const Stats = struct {
         draw_calls: usize = 0,
@@ -174,6 +250,7 @@ pub const Renderer = struct {
     samples: i32,
     clear: Vec3,
     margin: ?f32,
+    live_shadows: bool,
     batches: std.ArrayList(Batch) = .empty,
     scratch: std.ArrayList(geo.scene.Instance) = .empty,
     size: Size = .{ .width = 0, .height = 0 },
@@ -189,6 +266,7 @@ pub const Renderer = struct {
         const api = try gl.Api.load(win);
         var r = Renderer{
             .allocator = a,
+            .live_shadows = opts.live_shadows,
             .api = api,
             .shadow_size = @min(opts.shadow_size, api.integer(0x0d33)),
             .samples = @min(opts.samples, api.integer(0x8d57)),
@@ -198,7 +276,8 @@ pub const Renderer = struct {
         errdefer r.deinit();
         const layout = @embedFile("shaders/layout.glsl");
         r.shadow = try api.program(&.{ layout, @embedFile("shaders/depth.glsl") }, &.{"void main() {}"});
-        r.lit = try api.program(&.{ layout, @embedFile("shaders/lit.glsl"), opts.vertex }, &.{ @embedFile("shaders/surface.glsl"), opts.fragment });
+        const native = "#define NATIVE_MODEL\n";
+        r.lit = try api.program(&.{ native, layout, @embedFile("shaders/lit.glsl"), opts.vertex }, &.{ native, @embedFile("shaders/surface.glsl"), opts.fragment });
         r.uniform = Uniforms.init(&api, r.lit);
 
         api.GenTextures(1, &r.texture);
@@ -225,6 +304,7 @@ pub const Renderer = struct {
         api.Uniform3f(r.uniform.light, sun.x, sun.y, sun.z);
         api.Uniform1f(r.uniform.texel, 1 / @as(f32, @floatFromInt(r.shadow_size)));
         api.Uniform1i(r.uniform.sunDepth, 0);
+        api.Uniform1i(r.uniform.albedo, 1);
         try api.check();
         return r;
     }
@@ -272,12 +352,14 @@ pub const Renderer = struct {
     fn submit(self: *Renderer, pass: Pass, radius: f32, preview: bool) void {
         const api = &self.api;
         var cut = false;
+        var textured = false;
+        if (pass != .shadow) api.Uniform1i(self.uniform.hasAlbedo, 0);
         for (self.batches.items) |b| {
             if (b.count == 0 or b.copies == 0) continue;
             const s = b.style;
             const dynamic = s.moving or s.changing_mesh;
             switch (pass) {
-                .shadow => if (dynamic or s.no_shadow) continue,
+                .shadow => if ((dynamic and !self.live_shadows) or s.no_shadow) continue,
                 .landscape => if (dynamic or s.blend or s.animated or (preview and s.detail)) continue,
                 .live => if ((!dynamic and !s.animated) or s.blend) continue,
                 .blend => if (!s.blend) continue,
@@ -287,10 +369,22 @@ pub const Renderer = struct {
                 api.Uniform1f(self.uniform.focusRadius, if (cut) radius else 0);
             }
             if (s.two_sided) api.Disable(gl.cull) else api.Enable(gl.cull);
+            if (pass != .shadow and (textured or b.albedo != 0)) {
+                textured = b.albedo != 0;
+                api.Uniform1i(self.uniform.hasAlbedo, @intFromBool(textured));
+                api.ActiveTexture(0x84c1);
+                api.BindTexture(gl.texture, b.albedo);
+                api.ActiveTexture(0x84c0);
+            }
             api.BindVertexArray(b.vao);
-            api.DrawArraysInstanced(gl.triangles, 0, b.count, b.copies);
+            if (b.index_count == 0) {
+                api.DrawArraysInstanced(gl.triangles, 0, b.count, b.copies);
+            } else {
+                api.DrawElementsInstanced(gl.triangles, b.index_count, gl.unsigned_int, null, b.copies);
+            }
             self.stats.draw_calls += 1;
-            self.stats.triangles +|= @as(u64, @intCast(@divTrunc(b.count, 3))) * @as(u64, @intCast(b.copies));
+            const count = if (b.index_count == 0) b.count else b.index_count;
+            self.stats.triangles +|= @as(u64, @intCast(@divTrunc(count, 3))) * @as(u64, @intCast(b.copies));
         }
         if (cut) api.Uniform1f(self.uniform.focusRadius, 0);
         api.BindVertexArray(0);
@@ -307,8 +401,14 @@ pub const Renderer = struct {
         try self.batches.ensureTotalCapacity(self.allocator, draws.len);
         while (self.batches.items.len < draws.len) self.batches.appendAssumeCapacity(.create(api));
         for (self.batches.items, draws) |*b, data| try b.update(api, data, dirty);
-        if (!dirty) return;
-        // Bake once with every stationary caster, including offscreen trees.
+        if (!dirty and !self.live_shadows) return;
+        // Restore full lists before baking again. The last view may have
+        // culled an offscreen caster that shadows an onscreen receiver.
+        if (!dirty) for (self.batches.items, draws) |*b, data| {
+            if (b.copies == b.total) continue;
+            b.copies = b.total;
+            try api.upload(b.instances, data.instances[0..data.instance_count], true);
+        };
         api.BindFramebuffer(gl.framebuffer, self.shadow_fb);
         api.Viewport(0, 0, self.shadow_size, self.shadow_size);
         api.Clear(gl.depth);
@@ -323,14 +423,16 @@ pub const Renderer = struct {
         self.cached = null;
     }
 
-    fn restrict(self: *Renderer, camera: Camera, draws: []const geo.scene.Draw) !void {
+    fn restrict(self: *Renderer, view: View, draws: []const geo.scene.Draw) !void {
         const margin = self.margin orelse return;
+        const frustum = if (view.perspective) |lens| lens.frustum() else null;
         for (self.batches.items, draws) |*b, data| {
             const bounds = b.bounds orelse continue;
             try self.scratch.resize(self.allocator, data.instance_count);
             var n: usize = 0;
             for (data.instances[0..data.instance_count]) |item| {
-                if (bounds.visible(camera, item.transform, margin)) {
+                const inside = if (frustum) |f| f.visible(bounds, item.transform, margin) else bounds.visible(view.camera, item.transform, margin);
+                if (inside) {
                     self.scratch.items[n] = item;
                     n += 1;
                 }
@@ -361,7 +463,7 @@ pub const Renderer = struct {
         try self.upload(draws, frame.revision);
 
         const camera = frame.camera;
-        const view: View = .{ .camera = camera, .range = frame.range, .focus_radius = frame.focus_radius };
+        const view: View = .{ .camera = camera, .perspective = frame.perspective, .range = frame.range, .focus_radius = frame.focus_radius };
         const w = if (frame.preview) @max(1, @divTrunc(size.width, 2)) else size.width;
         const h = if (frame.preview) @max(1, @divTrunc(size.height, 2)) else size.height;
         api.Viewport(0, 0, w, h);
@@ -370,9 +472,15 @@ pub const Renderer = struct {
         api.Uniform3f(u.center, camera.center.x, camera.center.y, camera.center.z);
         api.Uniform3f(u.view, camera.back.x, camera.back.y, camera.back.z);
         api.UniformMatrix3fv(u.camera, 1, 0, &matrix(camera, frame.range));
+        api.Uniform1i(u.perspectiveEnabled, @intFromBool(frame.perspective != null));
+        if (frame.perspective) |lens| {
+            var c = lens;
+            c.lens.depth = .negative_one_to_one;
+            api.UniformMatrix4fv(u.perspectiveView, 1, 0, &c.matrix());
+        }
         const both = gl.color | gl.depth;
         if (frame.preview or self.cached == null or !std.meta.eql(self.cached.?, view)) {
-            try self.restrict(camera, draws);
+            try self.restrict(view, draws);
             api.BindFramebuffer(gl.framebuffer, if (frame.preview) self.front.id else self.landscape.id);
             api.ClearColor(self.clear.x, self.clear.y, self.clear.z, 1);
             api.Clear(both);

@@ -41,6 +41,14 @@ The expansion increases visits from 133 to 171 and leaves the reserve $248 ahead
 
 `zig build mill` compares one worker with two under identical demand. A second worker costs $85. The mill is $67 behind at tick 60 and $38 ahead at tick 240. [Inventory and work in progress](docs/inventory.md) explains how to reserve tools, materials and storage space while a job runs.
 
+`zig build depot` tests whether paying $4 to open a gate early is worthwhile. The [delivery van](docs/depot.md) arrives 44 ticks sooner, earns a bonus and leaves the depot $16 ahead. The example combines [scheduled commands](docs/commands.md), [vehicle movement](docs/vehicle.md) and [accounting](docs/finance.md). For businesses that serve groups, [timed services](docs/service.md) covers queues, capacity and charging customers once.
+
+## Inspect a 3D model
+
+`zig build inspect` opens an animated windmill in a native window. Drag to orbit, scroll to zoom and press Space to pause. Use `zig build inspect -- path/to/model.glb` for your own [GLB models and animations](docs/model.md). The viewer uses a [perspective camera](docs/perspective.md), indexed geometry and [PNG textures](docs/png.md).
+
+For larger worlds, [hydrology](docs/hydrology.md) covers erosion, coastlines and finding accessible water. Ship selected assets in a [resource pack](docs/resources.md) and keep player progress in [save slots](docs/slots.md).
+
 ## Save a simulation and resume it
 
 ```sh
@@ -118,7 +126,7 @@ fn wantsToGraze(seed: u64, animal_id: u64, tick: u64) bool {
 | --- | --- |
 | `zig build` | Install the headless example executables in `zig-out/bin` |
 | `zig build test` | Check the engine modules and examples |
-| `zig build check-desktop` | Exercise a native window, real input queue, rendering, edits, saves and replay |
+| `zig build check-desktop` | Exercise native windows, animated models, textures, input, edits, saves and replay |
 | `zig build check-replay` | Compare native and WebAssembly simulations with six reference hashes using Node.js 22.2+ |
 | `python3 tools/check-consumer.py --package` | Verify a fresh consumer and write `zig-out/geonomos.tar.gz` |
 | `zig build docs` | Generate the searchable Zig API reference in `zig-out/docs` |

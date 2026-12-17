@@ -5,52 +5,66 @@
 //! Use `route` for individual and parallel paths, `flow` for destinations
 //! shared by many agents and `spatial` for proximity queries. `dispatch`
 //! assigns workers and `inventory` reserves goods and storage. Terrain,
-//! editing, scene generation and animation work without a graphics device.
+//! editing, model import and animation work without a graphics device.
+//! Queue player input with `commands`, track payments with `finance` and
+//! use `service` for admission, queues and timed visits.
 //! Each module can also be used independently.
+pub const World = @import("world.zig").World;
+pub const Clock = @import("clock.zig").Clock;
+pub const entity = @import("entity.zig");
+pub const commands = @import("commands.zig");
+pub const events = @import("events.zig");
+pub const snapshot = @import("snapshot.zig");
+pub const replay = @import("replay.zig");
+pub const slots = @import("slots.zig");
 pub const rng = @import("rng.zig");
 pub const storage = @import("storage.zig");
+pub const jobs = @import("jobs.zig");
+
 pub const inventory = @import("inventory.zig");
 pub const dispatch = @import("dispatch.zig");
-pub const jobs = @import("jobs.zig");
-pub const terrain = @import("terrain.zig");
-pub const surface = @import("surface.zig");
-pub const geometry = @import("geometry.zig");
-pub const scene = @import("scene.zig");
-pub const animation = @import("animation.zig");
-pub const audio = @import("audio.zig");
-pub const layout = @import("layout.zig");
+pub const finance = @import("finance.zig");
+pub const service = @import("service.zig");
+pub const gates = @import("gates.zig");
+pub const vehicle = @import("vehicle.zig");
 pub const motion = @import("motion.zig");
 pub const spatial = @import("spatial.zig");
 pub const route = @import("route.zig");
 pub const flow = @import("flow.zig");
 
-pub const Clock = @import("clock.zig").Clock;
-pub const entity = @import("entity.zig");
-pub const events = @import("events.zig");
-pub const snapshot = @import("snapshot.zig");
-pub const replay = @import("replay.zig");
-pub const World = @import("world.zig").World;
+pub const terrain = @import("terrain.zig");
+pub const hydrology = @import("hydrology.zig");
+pub const surface = @import("surface.zig");
+pub const geometry = @import("geometry.zig");
+pub const layout = @import("layout.zig");
+pub const perspective = @import("perspective.zig");
+
+pub const resources = @import("resources.zig");
+pub const png = @import("png.zig");
+pub const scene = @import("scene.zig");
+pub const model = @import("model.zig");
+pub const glb = @import("glb.zig");
+pub const animation = @import("animation.zig");
+pub const audio = @import("audio.zig");
 
 test {
+    _ = World;
     _ = Clock;
     _ = entity;
+    _ = commands;
     _ = events;
     _ = snapshot;
     _ = replay;
-    _ = World;
+    _ = slots;
     _ = rng;
     _ = storage;
+    _ = jobs;
     _ = inventory;
     _ = dispatch;
-    _ = jobs;
-    _ = terrain;
-    _ = surface;
-    _ = geometry;
-    _ = scene;
-    _ = animation;
-    _ = audio;
-    _ = audio.wav;
-    _ = layout;
+    _ = finance;
+    _ = service;
+    _ = gates;
+    _ = vehicle;
     _ = motion;
     _ = spatial;
     _ = spatial.Neighborhoods;
@@ -58,4 +72,18 @@ test {
     _ = route.Batch;
     _ = flow;
     _ = flow.Cache;
+    _ = terrain;
+    _ = hydrology;
+    _ = surface;
+    _ = geometry;
+    _ = layout;
+    _ = perspective;
+    _ = resources;
+    _ = png;
+    _ = scene;
+    _ = model;
+    _ = glb;
+    _ = animation;
+    _ = audio;
+    _ = audio.wav;
 }

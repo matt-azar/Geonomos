@@ -38,6 +38,18 @@ zig build play -- --size 1280x800 --ticks 92 --capture zig-out/reserve.png
 
 The last command draws a single frame in a hidden window. On a headless Linux machine with Mesa, use `SDL_VIDEODRIVER=offscreen LIBGL_ALWAYS_SOFTWARE=1` for this command. The program can capture a frame of a loaded world too. `--ticks` applies after loading.
 
+## Inspect an animated model
+
+`zig build desktop` also installs `zig-out/bin/model-viewer`. Run it without arguments for the windmill or pass a [supported GLB](model.md#supported-export-profile). Place any external [PNG](png.md) base-color textures beside the model. The viewer renders opaque materials with live shadows. It retains normal and metallic/roughness map names for client use and only samples the base-color map.
+
+```sh
+zig build inspect
+zig build inspect -- examples/models/windmill.glb --clip Turn --time 1.5
+zig build inspect -- --time 1.5 --capture zig-out/mill.png
+```
+
+Drag to orbit, scroll to zoom, use the left and right arrows to select a clip and Space to pause. Home resets the view, F11 toggles full screen and Escape exits. Capture runs in a hidden window and requires an unused output name. The [original model generator](../tools/make-windmill.py) uses Blender 4.3. The viewer embeds the finished model.
+
 ## Build a client
 
 Add the dependency as in [getting started](getting-started.md). Import both modules from the same dependency instance.
@@ -56,7 +68,11 @@ exe.root_module.addImport("geonomos_desktop", dep.module("geonomos_desktop"));
 
 The [example](../examples/valley/desktop.zig) owns its simulation, [input policy](../examples/valley/client.zig), [UI](../examples/valley/hud.zig), [sound effects](../examples/valley/sound.zig) and [materials](../examples/valley/shaders). The reusable [runtime](../desktop/root.zig) has no game-specific types or assets. See [audio](audio.md) for WAV loading, mixing and playback.
 
+The [viewer](../examples/models/main.zig) uses `Renderer.Frame.fromPerspective(camera, revision)` with a [perspective camera](perspective.md). Pass `pose.draws` after sampling the animation. Keep indices, UVs and `scene.Albedo` pixels stable until the revision changes. Set `live_shadows` during renderer initialization for moving casters. This redraws the light pass and stationary receivers each frame.
+
 ## Reproduce the checks
+
+The viewer check renders two animation phases into a hidden window, reads back the frames and verifies that attaching and removing a texture changes and restores the image.
 
 `zig build test` includes window-independent checks of the camera, UI, input, game edits and saves. `zig build check-desktop` adds a [hidden window test](../examples/valley/check_desktop.zig) that creates an actual GL context. Linux uses SDL's offscreen driver and software Mesa. The test drives the event queue, checks the back buffer, builds and undoes a lookout, follows a visitor, resizes, captures a PNG, saves and replays the same reference game as the CLI. All files go to a temporary directory. Exact pixels may differ between drivers.
 

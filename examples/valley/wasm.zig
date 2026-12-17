@@ -202,7 +202,15 @@ var selection: ?editor.Command = null;
 var allowed = false;
 var uploads: [Kind.count]Upload = undefined;
 
-const Upload = geo.scene.Draw;
+// Keep the browser game's unindexed wire format independent of the native
+// draw type. Host pointers, slices and new renderer options stay internal.
+const Upload = extern struct {
+    vertices: [*]const geo.scene.Vertex,
+    vertex_count: usize,
+    instances: [*]const geo.scene.Instance,
+    instance_count: usize,
+    style: geo.scene.Style,
+};
 comptime {
     if (@sizeOf(Upload) != 20) @compileError("expected five WebAssembly words per draw");
 }
@@ -242,7 +250,18 @@ fn draw(d: *Display) !void {
     if (subject) |id| {
         try d.follow(game(), id);
     } else try d.mark(game(), selection, allowed);
-    d.draws(&uploads);
+    var draws: [Kind.count]geo.scene.Draw = undefined;
+    d.draws(&draws);
+    for (draws, &uploads) |item, *out| {
+        if (item.indices.len != 0 or item.albedo != null) return error.UnsupportedWebMesh;
+        out.* = .{
+            .vertices = item.vertices,
+            .vertex_count = item.vertex_count,
+            .instances = item.instances,
+            .instance_count = item.instance_count,
+            .style = item.style,
+        };
+    }
 }
 
 export fn sim_seconds() f32 {

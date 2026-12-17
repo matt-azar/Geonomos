@@ -119,6 +119,68 @@ test "projection and picking agree across orbit angles" {
     try t.expectError(error.InvalidCamera, Camera.orbit(p, 0, 1, 0, 1));
 }
 
+/// A rotation in XYZW order. Normalize imported rotations before use.
+pub const Quat = extern struct {
+    x: f32,
+    y: f32,
+    z: f32,
+    w: f32,
+
+    pub const identity = Quat{ .x = 0, .y = 0, .z = 0, .w = 1 };
+
+    pub fn init(v: [4]f32) Quat {
+        return .{ .x = v[0], .y = v[1], .z = v[2], .w = v[3] };
+    }
+
+    pub fn dot(a: Quat, b: Quat) f32 {
+        return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+    }
+
+    fn weighted(a: Quat, s: f32, b: Quat, t: f32) Quat {
+        return .{ .x = a.x * s + b.x * t, .y = a.y * s + b.y * t, .z = a.z * s + b.z * t, .w = a.w * s + b.w * t };
+    }
+
+    pub fn unit(q: Quat) ?Quat {
+        const n = @sqrt(q.dot(q));
+        if (!(n > 0 and std.math.isFinite(n))) return null;
+        return weighted(q, 1 / n, .identity, 0);
+    }
+
+    /// Shortest arc between two unit rotations for t in [0, 1].
+    pub fn slerp(a: Quat, b: Quat, t: f32) Quat {
+        const d = a.dot(b);
+        const sign: f32 = if (d < 0) -1 else 1;
+        if (@abs(d) >= 0.9995) return weighted(a, 1 - t, b, sign * t).unit() orelse a;
+        const angle = std.math.acos(@abs(d));
+        const scale = 1 / @sin(angle);
+        return weighted(a, @sin((1 - t) * angle) * scale, b, sign * @sin(t * angle) * scale);
+    }
+
+    pub fn transform(q: Quat) Transform {
+        const x = q.x;
+        const y = q.y;
+        const z = q.z;
+        const w = q.w;
+        return .{
+            .x = .init(1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)),
+            .y = .init(2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)),
+            .z = .init(2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)),
+        };
+    }
+};
+
+test "unit quaternion interpolation takes the short arc across a sign flip" {
+    const t = std.testing;
+    const q = Quat.init(.{ 0, -3, 0, -3 }).unit().?;
+    const turn = Quat.identity.slerp(q, 0.5).transform();
+    const expected = Transform.identity.yaw(std.math.pi / 4.0);
+    try t.expect(turn.x.minus(expected.x).length() < 0.00001);
+    try t.expect(turn.z.minus(expected.z).length() < 0.00001);
+    const same = q.slerp(Quat.init(.{ 0, -q.y, 0, -q.w }), 0.5);
+    try t.expectApproxEqAbs(1, q.dot(same), 0.00001);
+    try t.expect(Quat.init(@splat(0)).unit() == null);
+}
+
 /// Affine frame in column order. Operations after a frame act in local
 /// coordinates. The last column is the position of the local origin.
 pub const Transform = extern struct {
@@ -128,6 +190,14 @@ pub const Transform = extern struct {
     pos: Vec3 = .init(0, 0, 0),
 
     pub const identity = Transform{};
+
+    pub fn finite(self: Transform) bool {
+        return self.pos.finite() and self.x.finite() and self.y.finite() and self.z.finite();
+    }
+
+    pub fn determinant(self: Transform) f32 {
+        return self.x.dot(self.y.cross(self.z));
+    }
 
     pub fn at(pos: Vec3) Transform {
         return .{ .pos = pos };
@@ -226,6 +296,25 @@ pub const Transform = extern struct {
 pub const Bounds = struct {
     min: Vec3,
     max: Vec3,
+
+    pub fn include(self: *Bounds, p: Vec3) void {
+        inline for (.{ "x", "y", "z" }) |axis| {
+            @field(self.min, axis) = @min(@field(self.min, axis), @field(p, axis));
+            @field(self.max, axis) = @max(@field(self.max, axis), @field(p, axis));
+        }
+    }
+
+    /// World-axis bounds of a transformed box, including shear and reflection.
+    pub fn transformed(self: Bounds, frame: Transform) Bounds {
+        const center = frame.point(self.min.plus(self.max).scale(0.5));
+        const half = self.max.minus(self.min).scale(0.5);
+        var extent: Vec3 = undefined;
+        inline for (.{ "x", "y", "z" }) |axis| {
+            @field(extent, axis) = @abs(@field(frame.x, axis)) * half.x +
+                @abs(@field(frame.y, axis)) * half.y + @abs(@field(frame.z, axis)) * half.z;
+        }
+        return .{ .min = center.minus(extent), .max = center.plus(extent) };
+    }
 
     /// Conservative orthographic screen test. Project both the center and
     /// the radius along the camera axes. Positive padding is in world units.

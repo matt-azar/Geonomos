@@ -13,6 +13,11 @@ in vec3 local;
 in vec3 lightPosition;
 flat in int tag;
 out vec4 pixel;
+#ifdef NATIVE_MODEL
+in vec2 uv;
+uniform sampler2D albedo;
+uniform bool hasAlbedo;
+#endif
 float visibility(float cosine) {
     vec3 p = lightPosition;
     if (any(lessThan(p, vec3(0.))) || any(greaterThan(p, vec3(1.)))) return 1.;
@@ -48,4 +53,7 @@ void main() {
         }
     }
     pixel = shade();
+#ifdef NATIVE_MODEL
+    if (hasAlbedo) pixel.rgb *= texture(albedo, uv).rgb;
+#endif
 }

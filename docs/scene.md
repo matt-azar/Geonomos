@@ -2,6 +2,8 @@
 
 `geonomos.scene` builds CPU-side meshes and instance data. No window, graphics API or JavaScript runtime is required to generate or test a scene. Coordinates are right-handed with Y up. The [reserve models](../examples/valley/models.zig) and [scene assembly](../examples/valley/display.zig) are complete examples.
 
+For authored meshes, the [model guide](model.md) explains importing a GLB scene, skinning, crossfading clips, attaching textures and picking animated triangles. The [native viewer](desktop.md#inspect-an-animated-model) submits indexed draws directly. The reserve's WebAssembly interface continues to export untextured batches in its original five-word layout.
+
 ## Build and place a mesh
 
 ```zig
