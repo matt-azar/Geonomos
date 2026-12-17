@@ -59,6 +59,6 @@ Before entering a road from rest, call `profile.canEnter(position, road_width, c
 
 ## Reference comparison
 
-`tools/compare-vehicle.sh /path/to/trusted/game` runs two optional comparisons against the standalone implementation. It stages the required Zig files in a temporary directory. Tested with Zig 0.17.1 and Dinosaur Park revision `0fc46c02882d7283ea657a120ea6b1f0b00cb339`.
+`tools/compare-vehicle.sh /path/to/trusted/game` runs two optional comparisons against the standalone implementation. It stages the required Zig files in a temporary directory. With Dinosaur Park revision `43f63fa58a27a601330645c3b1c9cb9093dc128b`, the fixture also checks the same entry decisions for a visible vehicle inside its bay. The game owns the maneuver out of the garage.
 
 Twelve synthetic trips cover straight driving, repeated points, bends with changes in surface speed, stopped traffic, a pedestrian crossing, a two-cell curved track and a fence stop. Each scenario runs with fixed and uneven time intervals. Each step compares position, velocity, speed, yaw, waypoint, turn progress, crossing delay and status exactly. Another 675 comparisons exercise entry decisions at different offsets, distances and approach speeds. The fixture supplies its own flat map and vehicle profiles. The tests do not establish parity for every collision, elevation, crowd or loading policy in a full game.

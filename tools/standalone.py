@@ -187,6 +187,47 @@ def equal(label, actual, expected):
     print(label, len(actual), "bytes", sha256(actual).hexdigest(), flush=True)
 
 
+def scenarios(examples, work, control, trial, initial, opening):
+    """Run the game's other example schedules, crossing hosts between stages."""
+    sandbox = work / "sandbox"
+    run(control, "new", 12345, 128, "--mode", "sandbox", "--save", sandbox)
+
+    def stage(name, start, ticks, commands=True):
+        # The reference and candidate always receive the same bytes.
+        args = ("commands", start, examples / f"{name}.json") if commands else ("events", start)
+        end, other = work / f"{name}.control", work / f"{name}.trial"
+        baseline = run(control, *args, ticks, "--threads", 1, "--save", end)
+        if not baseline or b'"kind":"rejected"' in baseline:
+            raise RuntimeError(f"review the control scenario {name}")
+        events = run(trial, *args, ticks, "--threads", 4, "--save", other)
+        equal(f"{name} ({len(events.splitlines())} events)", events, baseline)
+        equal(f"{name} checkpoint", other.read_bytes(), end.read_bytes())
+        return other
+
+    stage("open", sandbox, 1000)
+    stage("attractions", sandbox, 7405)
+    staffed = stage("operations", sandbox, 1100)
+    patrol = stage("dispatch", staffed, 1210)
+    stage("rounds", patrol, 9790, commands=False)
+    stage("research", initial, 21951)
+
+    # Extend the ordinary opening through both seasons. Reload in the
+    # middle of a storm repair with two changes of host and worker count.
+    plan = examples / "year.json"
+    end = work / "year"
+    baseline = run(control, "commands", opening, plan, 131600, "--threads", 1, "--save", end)
+    if not baseline or b'"kind":"rejected"' in baseline:
+        raise RuntimeError("review the control year")
+    campaign, storm, resumed = (work / name for name in ("campaign", "storm", "year-resumed"))
+    events = run(trial, "commands", opening, plan, 43200, "--threads", 4, "--save", campaign)
+    events += run(control, "events", campaign, 63600, "--threads", 2, "--save", storm)
+    events += run(trial, "events", storm, 24800, "--threads", 4, "--save", resumed)
+    equal(f"Year after opening ({len(events.splitlines())} events)", events, baseline)
+    equal("Year checkpoint", resumed.read_bytes(), end.read_bytes())
+    for report in ("verify", "finance", "operations", "visitors", "wildlife"):
+        equal(f"Year {report}", run(trial, report, end), run(control, report, resumed))
+
+
 def compare(source, work):
     candidate = work / "copy"
     for folder in ("engine", "native/src"):
@@ -237,6 +278,7 @@ def compare(source, work):
     equal("Uninterrupted checkpoint", other.read_bytes(), final.read_bytes())
     equal("Verification", run(trial, "verify", final), run(control, "verify", final))
     stress(source, work, control, trial)
+    scenarios(plan.parent, work, control, trial, start, final)
 
 
 def main():

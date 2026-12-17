@@ -165,7 +165,16 @@ test "standalone driver departure with approaching, stationary and retreating tr
                     .position = .{ .x = e.x, .z = e.z },
                     .vehicle = .{ .velocity = .{ .x = 0, .z = velocity }, .body = .{ .length = 8, .width = 2.8 }, .turn_clearance = 8, .approach_speed = 10.5 },
                 };
-                try t.expectEqual(ref.motion.canPullOut(&reg, out), profile.canEnter(.{ .x = 32, .z = 32 }, 8, &.{sample}));
+                const clear = profile.canEnter(.{ .x = 32, .z = 32 }, 8, &.{sample});
+                try t.expectEqual(ref.motion.canPullOut(&reg, out), clear);
+                if (comptime @hasDecl(ref.motion, "clearanceAt")) {
+                    // The newer game can also start with a visible vehicle
+                    // in a bay. Contacts still exclude the vehicle itself.
+                    const driver = reg.get(out).?;
+                    driver.visible = true;
+                    defer driver.visible = false;
+                    try t.expectEqual(ref.motion.clearanceAt(&reg, out, driver), clear);
+                }
             }
         }
     }

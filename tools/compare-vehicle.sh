@@ -5,7 +5,7 @@ source_dir=$(cd "${1:?pass a game source directory}" && pwd)
 cd "$(dirname "$0")/.."
 temp=$(mktemp -d)
 trap 'rm -rf -- "$temp"' EXIT
-cp "$source_dir"/engine/{vehicle_motion,entities,entity_test,visitor_codec}.zig "$temp/"
+cp "$source_dir"/engine/{vehicle_motion,clock,entities,entity_test,visitor_codec}.zig "$temp/"
 cp "$source_dir"/native/src/{storage,map,owned,height_field,ground,upkeep}.zig "$temp/"
 cat > "$temp/reference.zig" <<'ZIG'
 pub const motion = @import("vehicle_motion.zig");
