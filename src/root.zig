@@ -41,6 +41,7 @@ pub const flow = @import("flow.zig");
 
 pub const terrain = @import("terrain.zig");
 pub const hydrology = @import("hydrology.zig");
+pub const physics = @import("physics.zig");
 pub const surface = @import("surface.zig");
 pub const geometry = @import("geometry.zig");
 pub const construction = @import("construction.zig");
@@ -92,6 +93,7 @@ test {
     _ = flow.Cache;
     _ = terrain;
     _ = hydrology;
+    _ = physics;
     _ = surface;
     _ = geometry;
     _ = construction;

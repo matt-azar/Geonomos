@@ -51,7 +51,7 @@ The expansion increases visits from 133 to 171 and leaves the reserve $248 ahead
 
 `zig build inspect` opens an animated windmill in a native window. Drag to orbit, scroll to zoom and press Space to pause. Press **F** to walk around the model with **WASD**. Use `zig build inspect -- path/to/model.glb` for your own [GLB models and animations](docs/model.md). The viewer uses a [perspective camera](docs/perspective.md), indexed geometry and [PNG textures](docs/png.md).
 
-For larger worlds, [hydrology](docs/hydrology.md) covers erosion, coastlines and finding accessible water. Ship selected assets in a [resource pack](docs/resources.md) and keep player progress in [save slots](docs/slots.md).
+Use [cell and graph physics](docs/physics.md) for soil loads, damage, water flow and constrained movement. For larger worlds, [hydrology](docs/hydrology.md) covers erosion, coastlines and finding accessible water. Ship selected assets in a [resource pack](docs/resources.md) and keep player progress in [save slots](docs/slots.md).
 
 ## Save a simulation and resume it
 
